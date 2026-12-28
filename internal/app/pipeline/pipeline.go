@@ -96,6 +96,10 @@ func MakeAnalyzeFunc(cfg *config.Config) AnalyzeFunc {
 // RealIdentify decodes the recording once, embeds each diarized speaker
 // cluster with the configured encoder and matches it against the gallery.
 func RealIdentify(ctx context.Context, videoPath string, t *meeting.TranscriptResult, cfg *config.Config) (*voiceprint.Identification, error) {
+	if strings.TrimSpace(cfg.VoiceprintEncoderPath) == "" {
+		logging.Infof("speaker identification skipped: voiceprint_encoder_path is not set")
+		return nil, nil
+	}
 	gallery, err := voiceprint.Load(cfg.VoiceprintGalleryPath)
 	if err != nil {
 		return nil, fmt.Errorf("load voiceprint gallery: %w", err)

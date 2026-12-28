@@ -958,3 +958,30 @@ func TestProcessVideoSkipsIdentificationWithoutAFunc(t *testing.T) {
 		t.Errorf("voice evidence directory exists although no IdentifyFunc was supplied")
 	}
 }
+
+func TestRealIdentifySkipsDecodingWhenNoEncoderConfigured(t *testing.T) {
+	cfg := newTestCfg(t)
+	cfg.FFmpegPath = filepath.Join(t.TempDir(), "no-such-ffmpeg")
+	cfg.VoiceprintEncoderPath = ""
+	video := filepath.Join(t.TempDir(), "meeting.mkv")
+
+	id, err := RealIdentify(context.Background(), video, identityTestTranscript(), cfg)
+	if err != nil {
+		t.Fatalf("RealIdentify error = %v, want nil when no encoder is configured", err)
+	}
+	if id != nil {
+		t.Errorf("RealIdentify = %+v, want nil when no encoder is configured", id)
+	}
+}
+
+func TestRealIdentifyStillReportsAMissingGalleryWhenEncoderIsConfigured(t *testing.T) {
+	cfg := newTestCfg(t)
+	cfg.VoiceprintEncoderPath = "/opt/bin/voice-encoder"
+	cfg.VoiceprintGalleryPath = filepath.Join(t.TempDir(), "missing-voiceprints.json")
+	video := filepath.Join(t.TempDir(), "meeting.mkv")
+
+	_, err := RealIdentify(context.Background(), video, identityTestTranscript(), cfg)
+	if err == nil {
+		t.Fatal("RealIdentify error = nil, want the missing gallery to surface when an encoder is configured")
+	}
+}
