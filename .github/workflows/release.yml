@@ -24,30 +24,35 @@ jobs:
             goarch: amd64
             cc: gcc
             sherpa: sherpa-onnx-v1.12.39-linux-x64-shared-no-tts.tar.bz2
+            sha256: 06f9c6057a764dde40766171e4c1bcac0c7ed627e0288bf0aecf4742ad632783
           - os: ubuntu-latest
             goos: linux
             goarch: arm64
             cc: aarch64-linux-gnu-gcc
             apt: gcc-aarch64-linux-gnu
             sherpa: sherpa-onnx-v1.12.39-linux-aarch64-shared-cpu.tar.bz2
+            sha256: 22eeb808ce01ecc4bf0ebfca5848c7540ac623d9e92592000496f156848caff1
           - os: macos-14
             goos: darwin
             goarch: amd64
             cc: clang
             cflags: -arch x86_64
             sherpa: sherpa-onnx-v1.12.39-osx-x64-shared.tar.bz2
+            sha256: 588e84fb99949c16c723d23ba6d92c028a0b7f3726bc763b721a83d19a15a8a8
           - os: macos-14
             goos: darwin
             goarch: arm64
             cc: clang
             cflags: -arch arm64
             sherpa: sherpa-onnx-v1.12.39-osx-arm64-shared.tar.bz2
+            sha256: c32432a7929a1953c1e79bec7540ceaa65d8572522984d470eb6013b6a0ffb2f
           - os: ubuntu-latest
             goos: windows
             goarch: amd64
             cc: x86_64-w64-mingw32-gcc
             apt: gcc-mingw-w64-x86-64
             sherpa: sherpa-onnx-v1.12.39-win-x64-shared-MT-Release-no-tts.tar.bz2
+            sha256: 3b9a6fded42116391de0fae58393c213783cd8460397522c2c0e68be7cd30c75
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -65,6 +70,7 @@ jobs:
           mkdir -p /tmp/sherpa
           curl -sSL -o /tmp/sherpa.tar.bz2 \
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/${SHERPA_VERSION}/${{ matrix.sherpa }}"
+          echo "${{ matrix.sha256 }}  /tmp/sherpa.tar.bz2" | sha256sum -c -
           tar xjf /tmp/sherpa.tar.bz2 -C /tmp/sherpa --strip-components=1
 
       - name: Build encoder

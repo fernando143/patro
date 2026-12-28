@@ -215,11 +215,7 @@ func Load(flagPath string) (*Config, error) {
 	if modelPath != "" {
 		modelPath = resolvePath(modelPath, dir)
 	}
-	if encoderPath == "" && modelPath == "" {
-		if binDir := executableDir(); binDir != "" {
-			encoderPath, modelPath = bundledVoiceprintFiles(binDir)
-		}
-	}
+	encoderPath, modelPath = resolveVoiceprintPaths(encoderPath, modelPath, executableDir())
 
 	return &Config{
 		Inbox:                    resolvePath(stringOr(raw.Inbox, defaultInbox), dir),
@@ -452,6 +448,20 @@ func executableDir() string {
 	return filepath.Dir(exe)
 }
 
+func resolveVoiceprintPaths(encoderPath, modelPath, binDir string) (string, string) {
+	if binDir == "" {
+		return encoderPath, modelPath
+	}
+	bundledEncoder, bundledModel := bundledVoiceprintFiles(binDir)
+	if encoderPath == "" && bundledEncoder != "" {
+		encoderPath = bundledEncoder
+	}
+	if modelPath == "" && bundledModel != "" {
+		modelPath = bundledModel
+	}
+	return encoderPath, modelPath
+}
+
 func bundledVoiceprintFiles(binDir string) (encoder, model string) {
 	encoder = filepath.Join(binDir, "patro-voiceprint-encoder"+exeSuffix())
 	if info, err := os.Stat(encoder); err != nil || info.IsDir() {
@@ -467,5 +477,5 @@ func bundledVoiceprintFiles(binDir string) (encoder, model string) {
 			return encoder, filepath.Clean(candidate)
 		}
 	}
-	return encoder, ""
+	return "", ""
 }

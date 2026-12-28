@@ -580,3 +580,64 @@ func TestResolveBundledVoiceprintFilesAbsent(t *testing.T) {
 		t.Errorf("bundled files = %q / %q, want both empty when nothing is installed", gotEncoder, gotModel)
 	}
 }
+
+func TestResolveVoiceprintPathsUsesBundledEncoderWithExplicitModel(t *testing.T) {
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	encoder := filepath.Join(binDir, "patro-voiceprint-encoder"+exeSuffix())
+	if err := os.WriteFile(encoder, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "wespeaker.onnx"), []byte("onnx"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	gotEncoder, gotModel := resolveVoiceprintPaths("", "/models/custom.onnx", binDir)
+	if gotEncoder != encoder {
+		t.Errorf("encoder = %q, want the bundled encoder %q", gotEncoder, encoder)
+	}
+	if gotModel != "/models/custom.onnx" {
+		t.Errorf("model = %q, want the explicit model to win", gotModel)
+	}
+}
+
+func TestResolveVoiceprintPathsSkipsWhenModelIsMissing(t *testing.T) {
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "patro-voiceprint-encoder"+exeSuffix()), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	gotEncoder, gotModel := resolveVoiceprintPaths("", "", binDir)
+	if gotEncoder != "" || gotModel != "" {
+		t.Errorf("paths = %q / %q, want both empty when the bundled model is missing", gotEncoder, gotModel)
+	}
+}
+
+func TestResolveVoiceprintPathsKeepsExplicitConfig(t *testing.T) {
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "patro-voiceprint-encoder"+exeSuffix()), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "wespeaker.onnx"), []byte("onnx"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	gotEncoder, gotModel := resolveVoiceprintPaths("/opt/my-encoder", "", binDir)
+	if gotEncoder != "/opt/my-encoder" {
+		t.Errorf("encoder = %q, want the explicit encoder", gotEncoder)
+	}
+	if gotModel != filepath.Join(binDir, "wespeaker.onnx") {
+		t.Errorf("model = %q, want the bundled model", gotModel)
+	}
+}

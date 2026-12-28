@@ -164,3 +164,12 @@ recorded here instead of splitting a package that only makes sense whole.
 - **L21** (decision): the model is fetched once per release with a pinned
   sha256 (`00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833`)
   rather than committed to the repository.
+
+- **L22** (review, native stop): lineage `review-3bc93a8fd65f9f16` ended in a
+  native stop (`escalated`, `unknown_causality`) on the CRITICAL finding
+  R1-001; no acknowledgement or correction route exists for that lineage. The
+  finding is real and fixed here: `resolveVoiceprintPaths` now resolves the
+  bundled encoder whenever `voiceprint_encoder_path` is empty, so setting only
+  `voiceprint_model` no longer disables bundled discovery; a bundled encoder
+  without its model now reports nothing installed instead of failing on every
+  recording. The sherpa-onnx tarballs are pinned by sha256 per matrix entry.
