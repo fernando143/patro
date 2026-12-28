@@ -69,7 +69,7 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	}
 	workDir := opts.WorkDir
 	if workDir == "" {
-		dir, err := os.MkdirTemp("", "patro-dataset-")
+		dir, err := os.MkdirTemp(opts.OutDir, ".patro-dataset-")
 		if err != nil {
 			return nil, err
 		}
@@ -178,7 +178,7 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 		}
 		_, score, margin := scoreAgainst(s.vector, assignments[i], centroids)
 		dest := filepath.Join(destDir, s.file)
-		if err := os.Rename(s.path, dest); err != nil {
+		if err := moveFile(s.path, dest); err != nil {
 			return nil, err
 		}
 		writer.Write([]string{
@@ -402,4 +402,18 @@ func sanitize(name string) string {
 
 func formatFloat(v float64) string {
 	return strconv.FormatFloat(v, 'f', 3, 64)
+}
+
+func moveFile(from, to string) error {
+	if err := os.Rename(from, to); err == nil {
+		return nil
+	}
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, data, 0o644); err != nil {
+		return err
+	}
+	return os.Remove(from)
 }
