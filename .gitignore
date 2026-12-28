@@ -58,3 +58,4 @@ coverage.out
 
 # Generated quality reports
 /artifacts/quality/
+/extras/

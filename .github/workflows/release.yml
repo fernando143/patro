@@ -75,13 +75,13 @@ jobs:
         run: |
           bash tools/voiceprint-encoder/build.sh \
             "${{ matrix.goos }}" "${{ matrix.goarch }}" /tmp/sherpa \
-            "dist/extra/${{ matrix.goos }}_${{ matrix.goarch }}"
+            "extras/${{ matrix.goos }}_${{ matrix.goarch }}"
 
       - name: Upload encoder
         uses: actions/upload-artifact@v4
         with:
           name: encoder-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/extra/${{ matrix.goos }}_${{ matrix.goarch }}
+          path: extras/${{ matrix.goos }}_${{ matrix.goarch }}
 
   goreleaser:
     needs: encoder
@@ -112,7 +112,7 @@ jobs:
         run: |
           curl -sSL -o /tmp/wespeaker.onnx "${MODEL_URL}"
           echo "${MODEL_SHA256}  /tmp/wespeaker.onnx" | sha256sum -c -
-          for d in dist/extra/*/; do cp /tmp/wespeaker.onnx "$d/wespeaker.onnx"; done
+          for d in extras/*/; do cp /tmp/wespeaker.onnx "$d/wespeaker.onnx"; done
 
       - name: Prepare build
         uses: ./.github/actions/prepare-build

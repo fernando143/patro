@@ -23,16 +23,15 @@ archives:
   - formats:
       - tar.gz
     name_template: "patro_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files:
-      - README.md
-      - dist/extra/{{ .Os }}_{{ .Arch }}/*
-    # tar.gz is not something a Windows user can open without extra tooling,
-    # and the .zip is what Scoop consumes as well.
     format_overrides:
       - goos: windows
         formats:
           - zip
-
+    files:
+      - src: README.md
+      - src: extras/{{ .Os }}_{{ .Arch }}/*
+        dst: .
+        strip_parent: true
 checksum:
   name_template: "checksums.txt"
 
