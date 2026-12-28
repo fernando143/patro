@@ -41,6 +41,9 @@ esac
 "$cc" ${CFLAGS_EXTRA:-} -O2 -o "$out/patro-voiceprint-encoder$exe" "$src" \
   -I"$sherpa/include" "${links[@]}" "${rpath[@]}"
 
+"$cc" ${CFLAGS_EXTRA:-} -O2 -o "$out/patro-diarize$exe" "$here/diarize.c" \
+  -I"$sherpa/include" "${links[@]}" "${rpath[@]}"
+
 shopt -s nullglob
 for f in "${libglob[@]}"; do
   cp -L "$f" "$out/"

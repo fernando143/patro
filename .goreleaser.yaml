@@ -54,7 +54,7 @@ brews:
       bin.install "patro"
       bin.install "patro-voiceprint-encoder"
       libexec.install Dir["*.so*"], Dir["*.dylib*"]
-      libexec.install "wespeaker.onnx"
+      libexec.install "wespeaker.onnx", "pyannote-segmentation.onnx"
     service: |
       run [opt_bin/"patro", "serve"]
       keep_alive true

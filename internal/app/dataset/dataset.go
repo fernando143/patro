@@ -1,0 +1,405 @@
+package dataset
+
+import (
+	"context"
+	"encoding/csv"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/fernando143/patro/internal/adapter/audio"
+	"github.com/fernando143/patro/internal/adapter/diarize"
+	"github.com/fernando143/patro/internal/platform/logging"
+)
+
+type Options struct {
+	Videos      []string
+	OutDir      string
+	Runner      diarize.Runner
+	Decode      func(ctx context.Context, videoPath string) (*audio.PCM, error)
+	MinDuration float64
+	Threshold   float64
+	Ambiguity   float64
+	MarginSec   float64
+	WorkDir     string
+}
+
+type Report struct {
+	Personas int
+	Kept     int
+	Doubts   int
+	Dropped  int
+}
+
+type slice struct {
+	file    string
+	video   string
+	start   float64
+	end     float64
+	speaker int
+	vector  []float32
+	path    string
+}
+
+func Build(ctx context.Context, opts Options) (*Report, error) {
+	if len(opts.Videos) == 0 {
+		return nil, fmt.Errorf("no recordings to process")
+	}
+	if opts.Decode == nil {
+		opts.Decode = defaultDecode
+	}
+	if opts.MinDuration <= 0 {
+		opts.MinDuration = 1.5
+	}
+	if opts.Threshold <= 0 {
+		opts.Threshold = 0.60
+	}
+	if opts.Ambiguity <= 0 {
+		opts.Ambiguity = 0.05
+	}
+	if opts.MarginSec <= 0 {
+		opts.MarginSec = 0.1
+	}
+	if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
+		return nil, err
+	}
+	workDir := opts.WorkDir
+	if workDir == "" {
+		dir, err := os.MkdirTemp("", "patro-dataset-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(dir)
+		workDir = dir
+	}
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		return nil, err
+	}
+
+	report := &Report{}
+	var slices []slice
+	seq := 0
+	for _, video := range opts.Videos {
+		pcm, err := opts.Decode(ctx, video)
+		if err != nil {
+			logging.Warnf("skipping %s: %v", filepath.Base(video), err)
+			continue
+		}
+		wav := filepath.Join(workDir, "input.wav")
+		if err := audio.WriteWAV(wav, pcm.SampleRate, pcm.Samples); err != nil {
+			return nil, err
+		}
+		result, err := opts.Runner.Run(ctx, wav)
+		os.Remove(wav)
+		if err != nil {
+			logging.Warnf("diarization failed for %s: %v", filepath.Base(video), err)
+			continue
+		}
+
+		segments := trimOverlaps(result.Segments)
+		for _, seg := range segments {
+			duration := seg.End - seg.Start
+			if duration < opts.MinDuration {
+				report.Dropped++
+				continue
+			}
+			startMs := int64(math.Round(seg.Start * 1000))
+			endMs := int64(math.Round(seg.End * 1000))
+			marginMs := int64(math.Round(opts.MarginSec * 1000))
+			clip := pcm.ClipMs(startMs-marginMs, endMs+marginMs)
+			if len(clip) == 0 {
+				report.Dropped++
+				continue
+			}
+			seq++
+			name := fmt.Sprintf("seg-%05d.wav", seq)
+			path := filepath.Join(workDir, name)
+			if err := audio.WriteWAV(path, pcm.SampleRate, clip); err != nil {
+				return nil, err
+			}
+			slices = append(slices, slice{
+				file:    fmt.Sprintf("%s_%07.2f_%07.2f.wav", sanitize(filepath.Base(video)), seg.Start, seg.End),
+				video:   filepath.Base(video),
+				start:   seg.Start,
+				end:     seg.End,
+				speaker: seg.Speaker,
+				vector:  seg.Vector,
+				path:    path,
+			})
+		}
+	}
+
+	if len(slices) == 0 {
+		return report, fmt.Errorf("no single-voice segment survived the filters")
+	}
+
+	assignments := cluster(slices, opts.Threshold)
+	order := orderClusters(slices, assignments)
+	centroids := clusterCentroids(slices, assignments)
+	ambiguous := ambiguousSlices(slices, assignments, centroids, opts.Ambiguity)
+
+	doubtsDir := filepath.Join(opts.OutDir, "dudas")
+	if err := os.RemoveAll(doubtsDir); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(doubtsDir, 0o755); err != nil {
+		return nil, err
+	}
+	for rank := 0; rank < len(order); rank++ {
+		dir := filepath.Join(opts.OutDir, fmt.Sprintf("persona-%d", rank+1))
+		if err := os.RemoveAll(dir); err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, err
+		}
+	}
+
+	manifest, err := os.Create(filepath.Join(opts.OutDir, "manifest.csv"))
+	if err != nil {
+		return nil, err
+	}
+	defer manifest.Close()
+	writer := csv.NewWriter(manifest)
+	writer.Write([]string{"file", "video", "start", "end", "duration", "cluster", "score", "margin"})
+	for i, s := range slices {
+		clusterIdx := order[assignments[i]]
+		persona := fmt.Sprintf("persona-%d", clusterIdx+1)
+		destDir := filepath.Join(opts.OutDir, persona)
+		if ambiguous[i] {
+			destDir = doubtsDir
+			report.Doubts++
+		} else {
+			report.Kept++
+		}
+		_, score, margin := scoreAgainst(s.vector, assignments[i], centroids)
+		dest := filepath.Join(destDir, s.file)
+		if err := os.Rename(s.path, dest); err != nil {
+			return nil, err
+		}
+		writer.Write([]string{
+			filepath.Join(filepath.Base(destDir), s.file),
+			s.video,
+			formatFloat(s.start),
+			formatFloat(s.end),
+			formatFloat(s.end - s.start),
+			persona,
+			formatFloat(score),
+			formatFloat(margin),
+		})
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return nil, err
+	}
+	report.Personas = len(order)
+	return report, nil
+}
+
+func defaultDecode(ctx context.Context, videoPath string) (*audio.PCM, error) {
+	return audio.Decode(ctx, "ffmpeg", videoPath)
+}
+
+func trimOverlaps(segments []diarize.Segment) []diarize.Segment {
+	out := append([]diarize.Segment(nil), segments...)
+	for i := range out {
+		for j := range out {
+			if i == j || out[i].Speaker == out[j].Speaker {
+				continue
+			}
+			if out[j].Start < out[i].Start || (out[j].Start == out[i].Start && j < i) {
+				continue
+			}
+			if out[j].Start >= out[i].End {
+				continue
+			}
+			if out[j].Start > out[i].Start {
+				out[i].End = out[j].Start
+			} else if out[j].End < out[i].End {
+				out[i].Start = out[j].End
+			} else {
+				out[i].End = out[i].Start
+			}
+		}
+	}
+	var kept []diarize.Segment
+	for _, s := range out {
+		if s.End > s.Start {
+			kept = append(kept, s)
+		}
+	}
+	return kept
+}
+
+func cluster(slices []slice, threshold float64) []int {
+	n := len(slices)
+	assign := make([]int, n)
+	centroids := make([][]float64, n)
+	members := make([][]int, n)
+	for i := range slices {
+		assign[i] = i
+		centroids[i] = normalize(slices[i].vector)
+		members[i] = []int{i}
+	}
+	for {
+		bestI, bestJ := -1, -1
+		bestSim := threshold
+		for i := 0; i < n; i++ {
+			if len(members[i]) == 0 {
+				continue
+			}
+			for j := i + 1; j < n; j++ {
+				if len(members[j]) == 0 {
+					continue
+				}
+				sim := dot(centroids[i], centroids[j])
+				if sim > bestSim {
+					bestSim = sim
+					bestI, bestJ = i, j
+				}
+			}
+		}
+		if bestI < 0 {
+			break
+		}
+		for _, m := range members[bestJ] {
+			assign[m] = bestI
+			members[bestI] = append(members[bestI], m)
+		}
+		members[bestJ] = nil
+		centroids[bestI] = centroidOf(slices, members[bestI])
+	}
+	return assign
+}
+
+func centroidOf(slices []slice, members []int) []float64 {
+	dim := len(slices[members[0]].vector)
+	sum := make([]float64, dim)
+	for _, m := range members {
+		v := slices[m].vector
+		for i := 0; i < dim && i < len(v); i++ {
+			sum[i] += float64(v[i])
+		}
+	}
+	for i := range sum {
+		sum[i] /= float64(len(members))
+	}
+	return normalize64(sum)
+}
+
+func orderClusters(slices []slice, assign []int) map[int]int {
+	durations := map[int]float64{}
+	for i, s := range slices {
+		durations[assign[i]] += s.end - s.start
+	}
+	type entry struct {
+		id  int
+		dur float64
+	}
+	var entries []entry
+	for id, d := range durations {
+		entries = append(entries, entry{id, d})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].dur > entries[j].dur })
+	order := make(map[int]int, len(entries))
+	for i, e := range entries {
+		order[e.id] = i
+	}
+	return order
+}
+
+func clusterCentroids(slices []slice, assign []int) map[int][]float64 {
+	groups := map[int][]int{}
+	for i, a := range assign {
+		groups[a] = append(groups[a], i)
+	}
+	out := make(map[int][]float64, len(groups))
+	for id, members := range groups {
+		out[id] = centroidOf(slices, members)
+	}
+	return out
+}
+
+func ambiguousSlices(slices []slice, assign []int, centroids map[int][]float64, margin float64) []bool {
+	out := make([]bool, len(slices))
+	for i := range slices {
+		_, _, m := scoreAgainst(slices[i].vector, assign[i], centroids)
+		out[i] = m >= 0 && m < margin
+	}
+	return out
+}
+
+func scoreAgainst(vector []float32, own int, centroids map[int][]float64) (string, float64, float64) {
+	normalized := normalize(vector)
+	best := dot(normalized, centroids[own])
+	second := -1.0
+	for id, c := range centroids {
+		if id == own {
+			continue
+		}
+		if sim := dot(normalized, c); sim > second {
+			second = sim
+		}
+	}
+	margin := 1.0
+	if second >= 0 {
+		margin = best - second
+	}
+	return "", best, margin
+}
+
+func normalize(v []float32) []float64 {
+	out := make([]float64, len(v))
+	for i, x := range v {
+		out[i] = float64(x)
+	}
+	return normalize64(out)
+}
+
+func normalize64(v []float64) []float64 {
+	var sum float64
+	for _, x := range v {
+		sum += x * x
+	}
+	if sum == 0 {
+		return v
+	}
+	norm := math.Sqrt(sum)
+	out := make([]float64, len(v))
+	for i, x := range v {
+		out[i] = x / norm
+	}
+	return out
+}
+
+func dot(a, b []float64) float64 {
+	n := len(a)
+	if len(b) < n {
+		n = len(b)
+	}
+	var sum float64
+	for i := 0; i < n; i++ {
+		sum += a[i] * b[i]
+	}
+	return sum
+}
+
+func sanitize(name string) string {
+	name = strings.TrimSuffix(name, filepath.Ext(name))
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		default:
+			return '-'
+		}
+	}, name)
+}
+
+func formatFloat(v float64) string {
+	return strconv.FormatFloat(v, 'f', 3, 64)
+}

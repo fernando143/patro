@@ -49,6 +49,14 @@ voiceprint_model: ""
 # other relative paths against the config file directory. Keep it out of the
 # knowledge library.
 voiceprint_gallery: voiceprints.json
+# diarize_path / diarize_segmentation_model: binary and pyannote segmentation
+# model used by `patro dataset build`. Empty means the ones shipped next to the
+# patro binary (Homebrew/Scoop layout: ../share/patro or ../libexec).
+diarize_path: ""
+diarize_segmentation_model: ""
+# voice_dataset_threshold: cosine similarity to merge two slices into the same
+# persona when building the dataset. Higher means more, smaller clusters.
+voice_dataset_threshold: 0.60
 # voice_match_threshold / voice_match_margin: cosine acceptance threshold and
 # the required gap over the runner-up. Starting values — calibrate against
 # real recordings and your encoder.

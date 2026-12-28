@@ -60,6 +60,7 @@ patro/
 │   │   ├── transcriber/        # AssemblyAI transcription (assemblyai-go-sdk)
 │   │   ├── audio/              # ffmpeg decode to 16 kHz mono PCM + ms slicing
 │   │   ├── voiceprint/         # encoder CLI port, gallery build/load, cosine matcher
+│   │   ├── diarize/            # pyannote+embedding diarizer CLI port (segments with vectors)
 │   │   ├── embed/              # embedding backends (cybertron)
 │   │   ├── vectors/            # multi-vector representation store
 │   │   ├── searchindex/        # BM25 index (bleve)
@@ -98,6 +99,8 @@ Important keys:
 - `ffmpeg_path` — binary used to decode recordings to 16 kHz mono for speaker identification (default `ffmpeg`)
 - `voiceprint_encoder_path` — encoder CLI printing `{"model": "...", "vector": [...]}`; empty means "use the encoder shipped next to the patro binary" (the release ships `patro-voiceprint-encoder` plus `wespeaker.onnx`), and identification is skipped when neither exists
 - `voiceprint_model` — ONNX model handed to the encoder as `VOICEPRINT_MODEL`; empty means the bundled `wespeaker.onnx` (next to the encoder, `../share/patro/` or `../libexec/`)
+- `diarize_path` / `diarize_segmentation_model` — diarizer binary (`patro-diarize`) and pyannote segmentation model used by `patro dataset build`; empty means the bundled ones
+- `voice_dataset_threshold` — cosine similarity to merge slices into one persona (default `0.60`)
 - `voiceprint_gallery` — gallery of voiceprint vectors, resolved against the config directory (default `voiceprints.json`); keep it out of `knowledge/`
 - `voice_match_threshold` / `voice_match_margin` — cosine acceptance threshold and required gap over the runner-up (defaults `0.55` / `0.10`); calibrate against real recordings
 

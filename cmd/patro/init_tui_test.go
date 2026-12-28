@@ -48,7 +48,7 @@ func TestExecutableValidate(t *testing.T) {
 	dir := t.TempDir()
 	// Windows has no exec bits — every regular file reports the same mode —
 	// so there the launchable-file test is the extension (.cmd for the npm
-		// shims), matching setup.ValidateExecutable's Windows rule.
+	// shims), matching setup.ValidateExecutable's Windows rule.
 	scriptName := "script"
 	if runtime.GOOS == "windows" {
 		scriptName = "script.cmd"

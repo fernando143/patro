@@ -81,6 +81,9 @@ Usage:
                                           Build the voiceprint gallery from a dataset
                                           directory with one folder per person
   patro voices list [--config PATH]       List the enrolled voiceprints
+  patro dataset build [--out DIR] [--inbox DIR] [--config PATH]
+                                          Cut every recording into single-voice slices and
+                                          cluster them into persona-N folders
   patro run web [--port N] [--config PATH]
                                           Serve the knowledge library locally (Ctrl+C to stop)
   patro run tui [--config PATH]           Menu: live status dashboard and settings
@@ -119,6 +122,8 @@ type cliOptions struct {
 	// "regenerate" (D6: rejected on every other command).
 	date    string
 	dataset string
+	out     string
+	inbox   string
 }
 
 func main() {
@@ -173,6 +178,8 @@ func run(args []string) int {
 		return runSubcommand(opts)
 	case "voices":
 		return runVoices(opts)
+	case "dataset":
+		return runDataset(opts)
 	default:
 		fmt.Fprintf(os.Stderr, "patro: unknown command %q\n", opts.command)
 		fmt.Fprint(os.Stderr, usage)
@@ -228,6 +235,22 @@ func parseArgs(args []string) (*cliOptions, error) {
 				return nil, err
 			}
 			opts.date = date
+		case arg == "--out":
+			i++
+			if i >= len(args) {
+				return nil, errors.New("--out requires a value")
+			}
+			opts.out = args[i]
+		case strings.HasPrefix(arg, "--out="):
+			opts.out = strings.TrimPrefix(arg, "--out=")
+		case arg == "--inbox":
+			i++
+			if i >= len(args) {
+				return nil, errors.New("--inbox requires a value")
+			}
+			opts.inbox = args[i]
+		case strings.HasPrefix(arg, "--inbox="):
+			opts.inbox = strings.TrimPrefix(arg, "--inbox=")
 		case arg == "--dataset":
 			i++
 			if i >= len(args) {

@@ -48,9 +48,10 @@ const (
 	// identification; defaultVoiceMatchThreshold / defaultVoiceMatchMargin are
 	// starting values for cosine similarity on speaker embeddings and are meant
 	// to be calibrated per encoder against real recordings.
-	defaultFFmpegPath          = "ffmpeg"
-	defaultVoiceMatchThreshold = 0.55
-	defaultVoiceMatchMargin    = 0.10
+	defaultFFmpegPath            = "ffmpeg"
+	defaultVoiceMatchThreshold   = 0.55
+	defaultVoiceMatchMargin      = 0.10
+	defaultVoiceDatasetThreshold = 0.60
 )
 
 var (
@@ -87,6 +88,9 @@ type Config struct {
 	FFmpegPath               string
 	VoiceprintEncoderPath    string
 	VoiceprintModelPath      string
+	DiarizePath              string
+	DiarizeSegmentationModel string
+	VoiceDatasetThreshold    float64
 	VoiceprintGalleryPath    string
 	VoiceMatchThreshold      float64
 	VoiceMatchMargin         float64
@@ -125,6 +129,9 @@ type yamlConfig struct {
 	FFmpegPath               *string  `yaml:"ffmpeg_path"`
 	VoiceprintEncoderPath    *string  `yaml:"voiceprint_encoder_path"`
 	VoiceprintModel          *string  `yaml:"voiceprint_model"`
+	DiarizePath              *string  `yaml:"diarize_path"`
+	DiarizeSegmentation      *string  `yaml:"diarize_segmentation_model"`
+	VoiceDatasetThreshold    *float64 `yaml:"voice_dataset_threshold"`
 	VoiceprintGallery        *string  `yaml:"voiceprint_gallery"`
 	VoiceMatchThreshold      *float64 `yaml:"voice_match_threshold"`
 	VoiceMatchMargin         *float64 `yaml:"voice_match_margin"`
@@ -216,6 +223,12 @@ func Load(flagPath string) (*Config, error) {
 		modelPath = resolvePath(modelPath, dir)
 	}
 	encoderPath, modelPath = resolveVoiceprintPaths(encoderPath, modelPath, executableDir())
+	diarizePath := strings.TrimSpace(stringOr(raw.DiarizePath, ""))
+	segmentationModel := strings.TrimSpace(stringOr(raw.DiarizeSegmentation, ""))
+	if segmentationModel != "" {
+		segmentationModel = resolvePath(segmentationModel, dir)
+	}
+	diarizePath, segmentationModel = resolveDiarizePaths(diarizePath, segmentationModel, executableDir())
 
 	return &Config{
 		Inbox:                    resolvePath(stringOr(raw.Inbox, defaultInbox), dir),
@@ -231,6 +244,9 @@ func Load(flagPath string) (*Config, error) {
 		FFmpegPath:               strings.TrimSpace(stringOr(raw.FFmpegPath, defaultFFmpegPath)),
 		VoiceprintEncoderPath:    encoderPath,
 		VoiceprintModelPath:      modelPath,
+		DiarizePath:              diarizePath,
+		DiarizeSegmentationModel: segmentationModel,
+		VoiceDatasetThreshold:    floatOr(raw.VoiceDatasetThreshold, defaultVoiceDatasetThreshold),
 		VoiceprintGalleryPath:    resolvePath(stringOr(raw.VoiceprintGallery, "voiceprints.json"), dir),
 		VoiceMatchThreshold:      floatOr(raw.VoiceMatchThreshold, defaultVoiceMatchThreshold),
 		VoiceMatchMargin:         floatOr(raw.VoiceMatchMargin, defaultVoiceMatchMargin),
@@ -475,6 +491,38 @@ func bundledVoiceprintFiles(binDir string) (encoder, model string) {
 	} {
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 			return encoder, filepath.Clean(candidate)
+		}
+	}
+	return "", ""
+}
+
+func resolveDiarizePaths(diarizePath, segmentationModel, binDir string) (string, string) {
+	if binDir == "" {
+		return diarizePath, segmentationModel
+	}
+	bundledDiarizer, bundledSegmentation := bundledDiarizeFiles(binDir)
+	if diarizePath == "" && bundledDiarizer != "" {
+		diarizePath = bundledDiarizer
+	}
+	if segmentationModel == "" && bundledSegmentation != "" {
+		segmentationModel = bundledSegmentation
+	}
+	return diarizePath, segmentationModel
+}
+
+func bundledDiarizeFiles(binDir string) (diarizer, segmentation string) {
+	diarizer = filepath.Join(binDir, "patro-diarize"+exeSuffix())
+	if info, err := os.Stat(diarizer); err != nil || info.IsDir() {
+		return "", ""
+	}
+	diarizer = filepath.Clean(diarizer)
+	for _, candidate := range []string{
+		filepath.Join(binDir, "pyannote-segmentation.onnx"),
+		filepath.Join(binDir, "..", "share", "patro", "pyannote-segmentation.onnx"),
+		filepath.Join(binDir, "..", "libexec", "pyannote-segmentation.onnx"),
+	} {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return diarizer, filepath.Clean(candidate)
 		}
 	}
 	return "", ""

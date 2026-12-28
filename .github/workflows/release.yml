@@ -12,6 +12,8 @@ env:
   SHERPA_VERSION: v1.12.39
   MODEL_URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM%2B%2B.onnx
   MODEL_SHA256: 00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833
+  SEGMENTATION_URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2
+  SEGMENTATION_SHA256: 24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488
 
 jobs:
   encoder:
@@ -102,23 +104,29 @@ jobs:
       - name: Fetch encoders
         uses: actions/download-artifact@v4
         with:
-          path: dist/extra
+          path: extras
           pattern: encoder-*
 
       - name: Normalize encoder layout
         run: |
-          cd dist/extra
+          cd extras
           for d in encoder-*; do
             [ -d "$d" ] || continue
             mv "$d" "$(echo "$d" | sed 's/^encoder-//; s/-\([^-]*\)$/_\1/')"
           done
           ls -d */
 
-      - name: Fetch voiceprint model
+      - name: Fetch voiceprint and segmentation models
         run: |
           curl -sSL -o /tmp/wespeaker.onnx "${MODEL_URL}"
           echo "${MODEL_SHA256}  /tmp/wespeaker.onnx" | sha256sum -c -
-          for d in extras/*/; do cp /tmp/wespeaker.onnx "$d/wespeaker.onnx"; done
+          curl -sSL -o /tmp/seg.tar.bz2 "${SEGMENTATION_URL}"
+          echo "${SEGMENTATION_SHA256}  /tmp/seg.tar.bz2" | sha256sum -c -
+          tar xjf /tmp/seg.tar.bz2 -C /tmp
+          for d in extras/*/; do
+            cp /tmp/wespeaker.onnx "$d/wespeaker.onnx"
+            cp /tmp/sherpa-onnx-pyannote-segmentation-3-0/model.onnx "$d/pyannote-segmentation.onnx"
+          done
 
       - name: Prepare build
         uses: ./.github/actions/prepare-build

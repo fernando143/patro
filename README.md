@@ -206,6 +206,39 @@ Speaker identification also requires **`ffmpeg` on PATH** (or set `ffmpeg_path`)
 
 `voice_match_threshold` (default `0.55`) and `voice_match_margin` (default `0.10`) — the cosine acceptance threshold and the required gap over the runner-up — are starting values; calibrate them on real recordings. There is no forced guess: an unmatched speaker stays unknown and keeps its diarized label (Speaker A/B/C).
 
+## Voice dataset builder
+
+When the recordings are not tied to a known person yet, `patro dataset build`
+turns the OBS folder into a per-person dataset without naming anybody: every
+recording is cut where the voice changes, a region where two voices overlap is
+discarded, and the surviving slices are clustered **globally** across all
+recordings into `persona-1`, `persona-2`, … (ordered by speaking time). You
+rename the folders afterwards.
+
+```bash
+patro dataset build --out ~/voice-dataset [--inbox ~/Videos/obs]
+```
+
+```
+~/voice-dataset/
+├── persona-1/
+├── persona-2/
+├── dudas/          # slices with a low margin to the runner-up cluster
+└── manifest.csv    # video, start, end, duration, cluster, score, margin
+```
+
+Diarization uses the same sherpa-onnx stack that ships with the encoder: the
+pyannote segmentation model plus the wespeaker embedding model, both installed
+by Homebrew and Scoop next to `patro`. Slices shorter than 1.5 s are dropped,
+edges are padded by 100 ms so the neighboring voice does not bleed in, and the
+clustering threshold (`voice_dataset_threshold`, default `0.60`) is biased
+towards over-separating: two clusters for one person is cheap to merge, one
+cluster with two people is expensive to detect.
+
+```
+model.persona-1/…  -- your labelling step: rename each persona-N to the real person
+```
+
 ## Testing without spending API credits
 
 Use `--mock` mode to verify the whole pipeline without calling AssemblyAI or any AI backend:
