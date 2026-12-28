@@ -256,6 +256,17 @@ func TestWriteTranscript(t *testing.T) {
 			want: "Speaker A: hello there\n\nSpeaker B: general kenobi\n",
 		},
 		{
+			name: "with a recognised identity",
+			transcript: &meeting.TranscriptResult{
+				ID: "t4",
+				Utterances: []meeting.Utterance{
+					{Speaker: "A", Identity: "Fernando", Text: "hello there", Start: 1200, End: 8400},
+					{Speaker: "B", Text: "general kenobi"},
+				},
+			},
+			want: "Fernando: hello there\n\nSpeaker B: general kenobi\n",
+		},
+		{
 			name: "without utterances",
 			transcript: &meeting.TranscriptResult{
 				ID:   "t2",

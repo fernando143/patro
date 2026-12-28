@@ -4,6 +4,8 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+
+	"github.com/AssemblyAI/assemblyai-go-sdk"
 )
 
 // Transcribe has no injection seam for the AssemblyAI client, so it can only
@@ -36,5 +38,31 @@ func TestDerefInt64(t *testing.T) {
 	n := int64(42)
 	if got := derefInt64(&n); got != 42 {
 		t.Errorf("derefInt64(&%d) = %d, want 42", n, got)
+	}
+}
+
+func TestMapUtterancesKeepsTimestamps(t *testing.T) {
+	start, end := int64(1200), int64(8400)
+	speaker, text := "A", "hello there"
+
+	got := mapUtterances([]assemblyai.TranscriptUtterance{
+		{Speaker: &speaker, Text: &text, Start: &start, End: &end},
+		{Text: &text},
+	})
+
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2", len(got))
+	}
+	if got[0].Speaker != "A" || got[0].Text != "hello there" {
+		t.Errorf("utterance 0 = %+v, want speaker A and text %q", got[0], "hello there")
+	}
+	if got[0].Start != 1200 || got[0].End != 8400 {
+		t.Errorf("utterance 0 timestamps = %d..%d, want 1200..8400", got[0].Start, got[0].End)
+	}
+	if got[1].Speaker != "?" {
+		t.Errorf("utterance 1 speaker = %q, want %q when the SDK omits it", got[1].Speaker, "?")
+	}
+	if got[1].Start != 0 || got[1].End != 0 {
+		t.Errorf("utterance 1 timestamps = %d..%d, want 0..0 when the SDK omits them", got[1].Start, got[1].End)
 	}
 }

@@ -14,10 +14,20 @@ type Chapter struct {
 	End      int64 // milliseconds
 }
 
-// Utterance is a single speaker turn in a diarized transcript.
+// Utterance is a single speaker turn: diarized Speaker, recognised Identity (empty when unknown), Start..End ms.
 type Utterance struct {
-	Speaker string
-	Text    string
+	Speaker  string
+	Identity string
+	Text     string
+	Start    int64
+	End      int64
+}
+
+func (u Utterance) Label() string {
+	if u.Identity != "" {
+		return u.Identity
+	}
+	return "Speaker " + u.Speaker
 }
 
 // TranscriptResult is the outcome of transcribing one video file.

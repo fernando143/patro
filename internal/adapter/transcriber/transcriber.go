@@ -63,18 +63,6 @@ func Transcribe(ctx context.Context, videoPath, apiKey string) (*meeting.Transcr
 		})
 	}
 
-	utterances := make([]meeting.Utterance, 0, len(transcript.Utterances))
-	for _, u := range transcript.Utterances {
-		speaker := derefStr(u.Speaker)
-		if speaker == "" {
-			speaker = "?"
-		}
-		utterances = append(utterances, meeting.Utterance{
-			Speaker: speaker,
-			Text:    derefStr(u.Text),
-		})
-	}
-
 	language := string(transcript.LanguageCode)
 	if language == "" {
 		language = "en"
@@ -84,12 +72,29 @@ func Transcribe(ctx context.Context, videoPath, apiKey string) (*meeting.Transcr
 		ID:         derefStr(transcript.ID),
 		Text:       derefStr(transcript.Text),
 		Chapters:   chapters,
-		Utterances: utterances,
+		Utterances: mapUtterances(transcript.Utterances),
 		Language:   language,
 	}
 	logging.Infof("Transcription completed: id=%s, %d chars, %d chapters, %d utterances, lang=%s",
 		result.ID, len(result.Text), len(result.Chapters), len(result.Utterances), result.Language)
 	return result, nil
+}
+
+func mapUtterances(in []assemblyai.TranscriptUtterance) []meeting.Utterance {
+	out := make([]meeting.Utterance, 0, len(in))
+	for _, u := range in {
+		speaker := derefStr(u.Speaker)
+		if speaker == "" {
+			speaker = "?"
+		}
+		out = append(out, meeting.Utterance{
+			Speaker: speaker,
+			Text:    derefStr(u.Text),
+			Start:   derefInt64(u.Start),
+			End:     derefInt64(u.End),
+		})
+	}
+	return out
 }
 
 // derefStr returns the string pointed to by p, or "" when p is nil.

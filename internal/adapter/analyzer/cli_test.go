@@ -542,3 +542,25 @@ func TestAnalyzeCLIUnknownBackend(t *testing.T) {
 		t.Fatal("expected error for non-CLI backend")
 	}
 }
+
+func TestWriteTranscriptFileWithRecognisedIdentity(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), ".state")
+	tr := &meeting.TranscriptResult{
+		ID: "abc123",
+		Utterances: []meeting.Utterance{
+			{Speaker: "A", Identity: "Fernando", Text: "hello", Start: 0, End: 1500},
+			{Speaker: "B", Text: "hi there"},
+		},
+	}
+	path, err := writeTranscriptFile(tr, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Fernando: hello\n\nSpeaker B: hi there\n"; string(data) != want {
+		t.Errorf("content = %q, want %q", data, want)
+	}
+}

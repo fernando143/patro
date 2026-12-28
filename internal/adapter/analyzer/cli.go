@@ -111,7 +111,7 @@ func writeTranscriptFile(t *meeting.TranscriptResult, stateDir string) (string, 
 	if len(t.Utterances) > 0 {
 		lines := make([]string, len(t.Utterances))
 		for i, u := range t.Utterances {
-			lines[i] = fmt.Sprintf("Speaker %s: %s", u.Speaker, u.Text)
+			lines[i] = fmt.Sprintf("%s: %s", u.Label(), u.Text)
 		}
 		body = strings.Join(lines, "\n\n")
 	} else {

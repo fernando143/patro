@@ -175,7 +175,7 @@ func (l *Library) WriteTranscript(t *meeting.TranscriptResult) (string, error) {
 	if len(t.Utterances) > 0 {
 		lines = make([]string, 0, len(t.Utterances))
 		for _, u := range t.Utterances {
-			lines = append(lines, "Speaker "+u.Speaker+": "+u.Text)
+			lines = append(lines, u.Label()+": "+u.Text)
 		}
 	} else if t.Text != "" {
 		lines = []string{t.Text}
