@@ -36,10 +36,15 @@ topic_prompt_limit: 50
 #
 # ffmpeg_path: binary used to decode recordings to 16 kHz mono.
 ffmpeg_path: ffmpeg
-# voiceprint_encoder_path: external encoder CLI invoked as <binary> <wav-path>
-# that prints one JSON object {"model": "...", "vector": [...]}. Identification
-# is skipped when empty.
+# voiceprint_encoder_path: encoder CLI invoked as <binary> <wav-path> that
+# prints one JSON object {"model": "...", "vector": [...]}. Leave empty to use
+# the encoder shipped next to the patro binary (installed by Homebrew/Scoop);
+# identification is skipped when neither is present.
 voiceprint_encoder_path: ""
+# voiceprint_model: ONNX speaker-embedding model handed to the encoder as
+# VOICEPRINT_MODEL. Leave empty to use the bundled wespeaker.onnx next to the
+# encoder, in ../share/patro/ or in ../libexec/.
+voiceprint_model: ""
 # voiceprint_gallery: where the gallery of voice vectors lives, resolved like
 # other relative paths against the config file directory. Keep it out of the
 # knowledge library.

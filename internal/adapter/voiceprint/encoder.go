@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ type Encoder interface {
 
 type CLIEncoder struct {
 	BinaryPath string
+	ModelPath  string
+	ModelID    string
 	Timeout    time.Duration
 }
 
@@ -37,6 +40,16 @@ func (e CLIEncoder) Embed(ctx context.Context, wavPath string) (Embedding, error
 	}
 
 	cmd := exec.CommandContext(ctx, binary, wavPath)
+	if e.ModelPath != "" || e.ModelID != "" {
+		env := os.Environ()
+		if e.ModelPath != "" {
+			env = append(env, "VOICEPRINT_MODEL="+e.ModelPath)
+		}
+		if e.ModelID != "" {
+			env = append(env, "VOICEPRINT_MODEL_ID="+e.ModelID)
+		}
+		cmd.Env = env
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

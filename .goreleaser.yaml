@@ -23,6 +23,9 @@ archives:
   - formats:
       - tar.gz
     name_template: "patro_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - dist/extra/{{ .Os }}_{{ .Arch }}/*
     # tar.gz is not something a Windows user can open without extra tooling,
     # and the .zip is what Scoop consumes as well.
     format_overrides:
@@ -50,6 +53,9 @@ brews:
     description: "Watch an OBS recordings folder, transcribe meetings with AssemblyAI and distill them into a Markdown knowledge library"
     install: |
       bin.install "patro"
+      bin.install "patro-voiceprint-encoder"
+      libexec.install Dir["*.so*"], Dir["*.dylib*"]
+      libexec.install "wespeaker.onnx"
     service: |
       run [opt_bin/"patro", "serve"]
       keep_alive true

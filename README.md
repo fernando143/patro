@@ -192,23 +192,17 @@ patro voices list                       # show enrolled people and clip counts
 
 A build reprocesses every clip from scratch — there is no incremental cache — which is expected and fast enough at this scale. The gallery lives next to the config file (`voiceprints.json` by default) and is deliberately kept out of the knowledge library.
 
-The encoder is an external CLI named by `voiceprint_encoder_path`. Patro invokes it as `<binary> <wav-path>` with a 16 kHz mono WAV and expects one JSON object on stdout:
+The release ships the encoder. `patro-voiceprint-encoder` — a small native binary built against sherpa-onnx — and the `wespeaker.onnx` model are installed by Homebrew and Scoop next to the `patro` binary, so `brew install patro` (or `scoop install patro`) is all you need: no Python, no `uv`, no extra download. Patro runs it as `<binary> <wav-path>` with a 16 kHz mono WAV and expects one JSON object on stdout:
 
 ```json
 {"model": "wespeaker_en_voxceleb_CAM++", "vector": [0.1, -0.2, ...]}
 ```
 
-The `model` string is the gallery signature: the gallery records the encoder model that built it, and identification refuses a gallery built by a different model. A reference encoder ships at `tools/voiceprint-encoder/encoder.py`; it runs with `uv run --with sherpa-onnx python`, needs the ONNX model path in `VOICEPRINT_MODEL`, and its docstring has the model download URL. A short wrapper script can export the model and exec it:
+Patro locates both automatically: the encoder next to its own binary, the model next to the encoder, in `../share/patro/` or in `../libexec/` (Homebrew's layout). Set `voiceprint_encoder_path` and `voiceprint_model` only to override that — for example to point at your own encoder. The bundled one's source is `tools/voiceprint-encoder/encoder.c`; a Python reference with the same contract (needs `uv run --with sherpa-onnx` and the model path in `VOICEPRINT_MODEL`) lives in `tools/voiceprint-encoder/encoder.py`.
 
-```bash
-#!/usr/bin/env bash
-export VOICEPRINT_MODEL="$HOME/models/wespeaker_en_voxceleb_CAM++.onnx"
-exec uv run --with sherpa-onnx python /absolute/path/to/tools/voiceprint-encoder/encoder.py "$@"
-```
+The `model` string is the gallery signature: the gallery records the encoder model that built it, and identification refuses a gallery built by a different model.
 
-Point `voiceprint_encoder_path` at that wrapper (with an absolute path, since services do not read your shell profile).
-
-Speaker identification also requires **`ffmpeg` on PATH** (or set `ffmpeg_path`): each recording is decoded once to 16 kHz mono PCM, and the diarized slices are cut in memory.
+Speaker identification also requires **`ffmpeg` on PATH** (or set `ffmpeg_path`): each recording is decoded once to 16 kHz mono PCM and streamed in small chunks, and every diarized speaker is written to its own temporary WAV for the encoder.
 
 `voice_match_threshold` (default `0.55`) and `voice_match_margin` (default `0.10`) — the cosine acceptance threshold and the required gap over the runner-up — are starting values; calibrate them on real recordings. There is no forced guess: an unmatched speaker stays unknown and keeps its diarized label (Speaker A/B/C).
 

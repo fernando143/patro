@@ -54,6 +54,7 @@ func runVoicesBuild(opts *cliOptions) int {
 		DatasetDir: datasetDir,
 		Encoder: voiceprint.CLIEncoder{
 			BinaryPath: cfg.VoiceprintEncoderPath,
+			ModelPath:  cfg.VoiceprintModelPath,
 			Timeout:    voiceEncoderTimeoutSeconds * time.Second,
 		},
 		FFmpegPath: cfg.FFmpegPath,

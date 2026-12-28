@@ -8,8 +8,83 @@ on:
 permissions:
   contents: write
 
+env:
+  SHERPA_VERSION: v1.12.39
+  MODEL_URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM%2B%2B.onnx
+  MODEL_SHA256: 00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833
+
 jobs:
+  encoder:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            cc: gcc
+            sherpa: sherpa-onnx-v1.12.39-linux-x64-shared-no-tts.tar.bz2
+          - os: ubuntu-latest
+            goos: linux
+            goarch: arm64
+            cc: aarch64-linux-gnu-gcc
+            apt: gcc-aarch64-linux-gnu
+            sherpa: sherpa-onnx-v1.12.39-linux-aarch64-shared-cpu.tar.bz2
+          - os: macos-14
+            goos: darwin
+            goarch: amd64
+            cc: clang
+            cflags: -arch x86_64
+            sherpa: sherpa-onnx-v1.12.39-osx-x64-shared.tar.bz2
+          - os: macos-14
+            goos: darwin
+            goarch: arm64
+            cc: clang
+            cflags: -arch arm64
+            sherpa: sherpa-onnx-v1.12.39-osx-arm64-shared.tar.bz2
+          - os: ubuntu-latest
+            goos: windows
+            goarch: amd64
+            cc: x86_64-w64-mingw32-gcc
+            apt: gcc-mingw-w64-x86-64
+            sherpa: sherpa-onnx-v1.12.39-win-x64-shared-MT-Release-no-tts.tar.bz2
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install cross toolchain
+        if: matrix.apt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.apt }}
+
+      - name: Fetch sherpa-onnx
+        shell: bash
+        run: |
+          mkdir -p /tmp/sherpa
+          curl -sSL -o /tmp/sherpa.tar.bz2 \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/${SHERPA_VERSION}/${{ matrix.sherpa }}"
+          tar xjf /tmp/sherpa.tar.bz2 -C /tmp/sherpa --strip-components=1
+
+      - name: Build encoder
+        shell: bash
+        env:
+          CC: ${{ matrix.cc }}
+          CFLAGS_EXTRA: ${{ matrix.cflags }}
+        run: |
+          bash tools/voiceprint-encoder/build.sh \
+            "${{ matrix.goos }}" "${{ matrix.goarch }}" /tmp/sherpa \
+            "dist/extra/${{ matrix.goos }}_${{ matrix.goarch }}"
+
+      - name: Upload encoder
+        uses: actions/upload-artifact@v4
+        with:
+          name: encoder-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/extra/${{ matrix.goos }}_${{ matrix.goarch }}
+
   goreleaser:
+    needs: encoder
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -17,6 +92,27 @@ jobs:
         with:
           fetch-depth: 0
           lfs: true
+
+      - name: Fetch encoders
+        uses: actions/download-artifact@v4
+        with:
+          path: dist/extra
+          pattern: encoder-*
+
+      - name: Normalize encoder layout
+        run: |
+          cd dist/extra
+          for d in encoder-*; do
+            [ -d "$d" ] || continue
+            mv "$d" "$(echo "$d" | sed 's/^encoder-//; s/-\([^-]*\)$/_\1/')"
+          done
+          ls -d */
+
+      - name: Fetch voiceprint model
+        run: |
+          curl -sSL -o /tmp/wespeaker.onnx "${MODEL_URL}"
+          echo "${MODEL_SHA256}  /tmp/wespeaker.onnx" | sha256sum -c -
+          for d in dist/extra/*/; do cp /tmp/wespeaker.onnx "$d/wespeaker.onnx"; done
 
       - name: Prepare build
         uses: ./.github/actions/prepare-build

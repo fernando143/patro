@@ -117,7 +117,7 @@ func RealIdentify(ctx context.Context, videoPath string, t *meeting.TranscriptRe
 	id, identifyErr := voiceprint.Identify(ctx, voiceprint.IdentifyOptions{
 		Samples:    stream,
 		Utterances: t.Utterances,
-		Encoder:    voiceprint.CLIEncoder{BinaryPath: cfg.VoiceprintEncoderPath, Timeout: identifyTimeoutSeconds * time.Second},
+		Encoder:    voiceprint.CLIEncoder{BinaryPath: cfg.VoiceprintEncoderPath, ModelPath: cfg.VoiceprintModelPath, Timeout: identifyTimeoutSeconds * time.Second},
 		Gallery:    gallery,
 		Thresholds: voiceprint.Thresholds{Match: cfg.VoiceMatchThreshold, Margin: cfg.VoiceMatchMargin},
 		WorkDir:    workDir,

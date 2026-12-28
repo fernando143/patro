@@ -546,3 +546,37 @@ voice_match_margin: 0.05
 		t.Errorf("VoiceMatchMargin = %v, want 0.05", cfg.VoiceMatchMargin)
 	}
 }
+
+func TestResolveBundledVoiceprintFiles(t *testing.T) {
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	encoder := filepath.Join(binDir, "patro-voiceprint-encoder"+exeSuffix())
+	if err := os.WriteFile(encoder, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	model := filepath.Join(root, "share", "patro", "wespeaker.onnx")
+	if err := os.MkdirAll(filepath.Dir(model), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(model, []byte("onnx"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	gotEncoder, gotModel := bundledVoiceprintFiles(binDir)
+	if gotEncoder != encoder {
+		t.Errorf("encoder = %q, want %q", gotEncoder, encoder)
+	}
+	if gotModel != model {
+		t.Errorf("model = %q, want %q", gotModel, model)
+	}
+}
+
+func TestResolveBundledVoiceprintFilesAbsent(t *testing.T) {
+	gotEncoder, gotModel := bundledVoiceprintFiles(t.TempDir())
+	if gotEncoder != "" || gotModel != "" {
+		t.Errorf("bundled files = %q / %q, want both empty when nothing is installed", gotEncoder, gotModel)
+	}
+}

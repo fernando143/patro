@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -85,6 +86,7 @@ type Config struct {
 	TopicPromptLimit         int
 	FFmpegPath               string
 	VoiceprintEncoderPath    string
+	VoiceprintModelPath      string
 	VoiceprintGalleryPath    string
 	VoiceMatchThreshold      float64
 	VoiceMatchMargin         float64
@@ -122,6 +124,7 @@ type yamlConfig struct {
 	TopicPromptLimit         *int     `yaml:"topic_prompt_limit"`
 	FFmpegPath               *string  `yaml:"ffmpeg_path"`
 	VoiceprintEncoderPath    *string  `yaml:"voiceprint_encoder_path"`
+	VoiceprintModel          *string  `yaml:"voiceprint_model"`
 	VoiceprintGallery        *string  `yaml:"voiceprint_gallery"`
 	VoiceMatchThreshold      *float64 `yaml:"voice_match_threshold"`
 	VoiceMatchMargin         *float64 `yaml:"voice_match_margin"`
@@ -207,6 +210,17 @@ func Load(flagPath string) (*Config, error) {
 		)
 	}
 
+	encoderPath := strings.TrimSpace(stringOr(raw.VoiceprintEncoderPath, ""))
+	modelPath := strings.TrimSpace(stringOr(raw.VoiceprintModel, ""))
+	if modelPath != "" {
+		modelPath = resolvePath(modelPath, dir)
+	}
+	if encoderPath == "" && modelPath == "" {
+		if binDir := executableDir(); binDir != "" {
+			encoderPath, modelPath = bundledVoiceprintFiles(binDir)
+		}
+	}
+
 	return &Config{
 		Inbox:                    resolvePath(stringOr(raw.Inbox, defaultInbox), dir),
 		Library:                  resolvePath(stringOr(raw.Library, defaultLibrary), dir),
@@ -219,7 +233,8 @@ func Load(flagPath string) (*Config, error) {
 		NewTopicThreshold:        floatOr(raw.NewTopicThreshold, defaultNewTopicThreshold),
 		TopicPromptLimit:         intOr(raw.TopicPromptLimit, defaultTopicPromptLimit),
 		FFmpegPath:               strings.TrimSpace(stringOr(raw.FFmpegPath, defaultFFmpegPath)),
-		VoiceprintEncoderPath:    strings.TrimSpace(stringOr(raw.VoiceprintEncoderPath, "")),
+		VoiceprintEncoderPath:    encoderPath,
+		VoiceprintModelPath:      modelPath,
 		VoiceprintGalleryPath:    resolvePath(stringOr(raw.VoiceprintGallery, "voiceprints.json"), dir),
 		VoiceMatchThreshold:      floatOr(raw.VoiceMatchThreshold, defaultVoiceMatchThreshold),
 		VoiceMatchMargin:         floatOr(raw.VoiceMatchMargin, defaultVoiceMatchMargin),
@@ -417,4 +432,40 @@ func ExpandUser(path string) string {
 	default:
 		return path
 	}
+}
+
+func exeSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}
+
+func executableDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return filepath.Dir(exe)
+}
+
+func bundledVoiceprintFiles(binDir string) (encoder, model string) {
+	encoder = filepath.Join(binDir, "patro-voiceprint-encoder"+exeSuffix())
+	if info, err := os.Stat(encoder); err != nil || info.IsDir() {
+		return "", ""
+	}
+	encoder = filepath.Clean(encoder)
+	for _, candidate := range []string{
+		filepath.Join(binDir, "wespeaker.onnx"),
+		filepath.Join(binDir, "..", "share", "patro", "wespeaker.onnx"),
+		filepath.Join(binDir, "..", "libexec", "wespeaker.onnx"),
+	} {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return encoder, filepath.Clean(candidate)
+		}
+	}
+	return encoder, ""
 }

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +43,9 @@ func (f *fakeEncoder) Embed(_ context.Context, wavPath string) (Embedding, error
 
 func TestMain(m *testing.M) {
 	if os.Getenv("VP_TEST_ENCODER") != "" {
+		if dump := os.Getenv("VP_TEST_ENV_DUMP"); dump != "" {
+			os.WriteFile(dump, []byte(strings.Join(os.Environ(), "\n")), 0o644)
+		}
 		fmt.Print(os.Getenv("VP_TEST_ENCODER"))
 		os.Exit(0)
 	}
@@ -518,5 +522,25 @@ func TestIdentifyDuplicatesSamplesForOverlappingUtterances(t *testing.T) {
 			t.Errorf("cluster sample counts = %v, want both clusters to hold %d samples (overlap duplicated)", got, w)
 			break
 		}
+	}
+}
+
+func TestCLIEncoderPassesModelThroughEnv(t *testing.T) {
+	t.Setenv("VP_TEST_ENCODER", `{"model":"m1","vector":[1]}`)
+	t.Setenv("VP_TEST_ENV_DUMP", filepath.Join(t.TempDir(), "env.txt"))
+	enc := CLIEncoder{BinaryPath: os.Args[0], ModelPath: "/models/w.onnx", ModelID: "m1"}
+	if _, err := enc.Embed(context.Background(), "clip.wav"); err != nil {
+		t.Fatalf("Embed: %v", err)
+	}
+	data, err := os.ReadFile(os.Getenv("VP_TEST_ENV_DUMP"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := string(data)
+	if !strings.Contains(env, "VOICEPRINT_MODEL=/models/w.onnx") {
+		t.Errorf("env = %q, want VOICEPRINT_MODEL=/models/w.onnx", env)
+	}
+	if !strings.Contains(env, "VOICEPRINT_MODEL_ID=m1") {
+		t.Errorf("env = %q, want VOICEPRINT_MODEL_ID=m1", env)
 	}
 }

@@ -96,7 +96,8 @@ Important keys:
 - `analyzer_backend` — `"kimi"` (default), `"claude"`, or `"lemur"`
 - `kimi_path` / `claude_path` — path to the respective CLI binary
 - `ffmpeg_path` — binary used to decode recordings to 16 kHz mono for speaker identification (default `ffmpeg`)
-- `voiceprint_encoder_path` — external encoder CLI printing `{"model": "...", "vector": [...]}`; identification is skipped when unset (default empty)
+- `voiceprint_encoder_path` — encoder CLI printing `{"model": "...", "vector": [...]}`; empty means "use the encoder shipped next to the patro binary" (the release ships `patro-voiceprint-encoder` plus `wespeaker.onnx`), and identification is skipped when neither exists
+- `voiceprint_model` — ONNX model handed to the encoder as `VOICEPRINT_MODEL`; empty means the bundled `wespeaker.onnx` (next to the encoder, `../share/patro/` or `../libexec/`)
 - `voiceprint_gallery` — gallery of voiceprint vectors, resolved against the config directory (default `voiceprints.json`); keep it out of `knowledge/`
 - `voice_match_threshold` / `voice_match_margin` — cosine acceptance threshold and required gap over the runner-up (defaults `0.55` / `0.10`); calibrate against real recordings
 

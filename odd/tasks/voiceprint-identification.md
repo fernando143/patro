@@ -139,3 +139,28 @@ recorded here instead of splitting a package that only makes sense whole.
   clusters instead of silently truncating the later one. `cluster.samples`
   became `cluster.sampleCount`, and partial `.wav` files are removed when
   writing fails.
+
+- **L18** (decision, user): the encoder must arrive with `brew install patro`
+  — no Python, no `uv`. The release now ships `patro-voiceprint-encoder` (a C
+  binary built against sherpa-onnx) plus `wespeaker.onnx` next to `patro`, and
+  patro resolves them automatically (`voiceprint_encoder_path` /
+  `voiceprint_model` stay as overrides).
+- **L19** (evidence, measured): the C encoder (`tools/voiceprint-encoder/encoder.c`)
+  returns the same 512-dimension vector as the Python reference (cosine
+  0.99999998), weighs 17 KB, and needs `libsherpa-onnx-c-api.so` (3.5 MB),
+  `libonnxruntime.so` (25 MB) and the 29 MB model. Built with
+  `tools/voiceprint-encoder/build.sh linux amd64 <sherpa-dir> <out>`, it runs
+  from its own directory via `$ORIGIN` rpath, and a bundled layout
+  (`patro` + encoder + libs + `wespeaker.onnx` + config without voiceprint
+  keys) built the real gallery with no configuration.
+- **L20** (decision): the release workflow gains a 5-way matrix that builds the
+  encoder for linux amd64/arm64, darwin amd64/arm64 and windows amd64 from
+  pinned sherpa-onnx artifacts (v1.12.39), and GoReleaser packs
+  `dist/extra/{{ .Os }}_{{ .Arch }}/*` into each archive; the Homebrew formula
+  installs the encoder to `bin` and the libraries plus model to `libexec`,
+  which the binary finds through `$ORIGIN/../libexec` / `@loader_path/../libexec`.
+  windows/arm64 ships without an encoder (sherpa-onnx has no stable arm64
+  windows artifact), so identification stays skipped there.
+- **L21** (decision): the model is fetched once per release with a pinned
+  sha256 (`00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833`)
+  rather than committed to the repository.
