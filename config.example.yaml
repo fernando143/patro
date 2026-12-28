@@ -27,3 +27,25 @@ new_topic_threshold: 0.7
 
 # How many existing topics are shown to the analyzer per request.
 topic_prompt_limit: 50
+
+# Speaker identification. After AssemblyAI diarizes a recording, patro decodes
+# the audio once with ffmpeg to 16 kHz mono, cuts the diarized segments in
+# memory, and matches each speaker against the local voiceprint gallery before
+# the analyzer runs. Any failure or unmatched speaker falls back to the
+# diarized label and never blocks the recording.
+#
+# ffmpeg_path: binary used to decode recordings to 16 kHz mono.
+ffmpeg_path: ffmpeg
+# voiceprint_encoder_path: external encoder CLI invoked as <binary> <wav-path>
+# that prints one JSON object {"model": "...", "vector": [...]}. Identification
+# is skipped when empty.
+voiceprint_encoder_path: ""
+# voiceprint_gallery: where the gallery of voice vectors lives, resolved like
+# other relative paths against the config file directory. Keep it out of the
+# knowledge library.
+voiceprint_gallery: voiceprints.json
+# voice_match_threshold / voice_match_margin: cosine acceptance threshold and
+# the required gap over the runner-up. Starting values — calibrate against
+# real recordings and your encoder.
+voice_match_threshold: 0.55
+voice_match_margin: 0.10

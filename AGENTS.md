@@ -58,6 +58,8 @@ patro/
 │   ├── adapter/                # infrastructure, named for what it talks to
 │   │   ├── analyzer/           # prompt + parser; local CLIs and LeMUR; backend/ registry
 │   │   ├── transcriber/        # AssemblyAI transcription (assemblyai-go-sdk)
+│   │   ├── audio/              # ffmpeg decode to 16 kHz mono PCM + ms slicing
+│   │   ├── voiceprint/         # encoder CLI port, gallery build/load, cosine matcher
 │   │   ├── embed/              # embedding backends (cybertron)
 │   │   ├── vectors/            # multi-vector representation store
 │   │   ├── searchindex/        # BM25 index (bleve)
@@ -93,17 +95,23 @@ Important keys:
 - `stability_checks` / `stability_interval_seconds` — how long to wait for OBS to finish writing a file
 - `analyzer_backend` — `"kimi"` (default), `"claude"`, or `"lemur"`
 - `kimi_path` / `claude_path` — path to the respective CLI binary
+- `ffmpeg_path` — binary used to decode recordings to 16 kHz mono for speaker identification (default `ffmpeg`)
+- `voiceprint_encoder_path` — external encoder CLI printing `{"model": "...", "vector": [...]}`; identification is skipped when unset (default empty)
+- `voiceprint_gallery` — gallery of voiceprint vectors, resolved against the config directory (default `voiceprints.json`); keep it out of `knowledge/`
+- `voice_match_threshold` / `voice_match_margin` — cosine acceptance threshold and required gap over the runner-up (defaults `0.55` / `0.10`); calibrate against real recordings
 
 The AssemblyAI API key is **not** stored in `config.yaml`; it is read from the environment variable `ASSEMBLYAI_API_KEY`.
 
 ## Runtime architecture
 
-The application has three commands:
+The application has these commands:
 
 ```bash
 patro serve [--mock] [--config PATH]
 patro process <file> [--mock] [--config PATH]
 patro init [--config PATH]
+patro voices build --dataset DIR [--config PATH]
+patro voices list [--config PATH]
 patro --version
 ```
 
@@ -128,13 +136,14 @@ patro --version
 ### Pipeline
 
 1. Transcribe the video using the injected transcriber (real AssemblyAI transcription or a deterministic mock). Transcription uses speaker labels, auto chapters, and language detection.
-2. Analyze the transcript using the injected analyzer (backend selected from config, or a deterministic mock).
-3. Write the results via the library package:
+2. Identify speakers between transcription and analysis: the audio adapter decodes the recording once with ffmpeg to 16 kHz mono PCM and slices the diarized utterances in memory, and the voiceprint adapter matches each speaker cluster against the local gallery (`voiceprint_gallery`, next to the config file, never in `knowledge/`). This is a degradable enrichment — an unmatched speaker keeps its diarized label, and any failure (unset encoder, missing ffmpeg, decode error, mismatched gallery model) falls back to today's behaviour and never blocks processing.
+3. Analyze the transcript using the injected analyzer (backend selected from config, or a deterministic mock).
+4. Write the results via the library package:
    - raw transcript under `knowledge/transcripts/<id>.txt`
    - meeting note under `knowledge/meetings/<YYYY-MM-DD>-<slug>.md`
    - topic updates under `knowledge/topics/<slug>.md`
    - regenerated `knowledge/index.md`
-4. Record the file in `.state/processed.json` so it is not reprocessed.
+5. Record the file in `.state/processed.json` so it is not reprocessed.
 
 ### Analyzer backends
 
@@ -195,6 +204,13 @@ Run without any API calls (deterministic fake pipeline):
 ```bash
 ./patro process --mock <file>
 ./patro serve --mock
+```
+
+Build or list the voiceprint gallery from a per-person dataset directory:
+
+```bash
+./patro voices build --dataset ~/voice-dataset
+./patro voices list
 ```
 
 Build a local release snapshot (requires [GoReleaser](https://goreleaser.com/)):

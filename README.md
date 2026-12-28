@@ -177,6 +177,41 @@ Apply historical merges only through **Migrate** in `patro run tui`. Every propo
 4. **Analyze**: the transcript is passed to the chosen AI backend (Kimi, Claude, or LeMUR), which returns a structured JSON note.
 5. **Write**: a meeting note is saved under `knowledge/meetings/`, topic files are updated under `knowledge/topics/`, and `knowledge/index.md` is regenerated.
 
+## Speaker identification
+
+After AssemblyAI diarizes a recording, it only knows "Speaker A", "Speaker B", "Speaker C" per file — it does not tell patro who those people are. Patro can match each diarized speaker cluster against a local voiceprint gallery and label the transcript **before** the analyzer runs, so recognised names reach the analyzer prompt, the meeting note, the topic sections, and the action-item owners. Speakers that do not match keep their diarized label, and any identification failure (missing encoder, missing ffmpeg, decode error, gallery mismatch) degrades to today's behaviour and never blocks a recording.
+
+The dataset is external to patro: one folder per person containing clean single-voice clips, for example `~/voice-dataset/<person>/*.wav`. Supported clip extensions are `.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.mkv`, `.mp4`, `.mov`, and `.webm`. Patro reads the dataset once to derive each person's voiceprint and never imports, copies, or stores the clips.
+
+Build the gallery from the dataset:
+
+```bash
+patro voices build --dataset ~/voice-dataset
+patro voices list                       # show enrolled people and clip counts
+```
+
+A build reprocesses every clip from scratch — there is no incremental cache — which is expected and fast enough at this scale. The gallery lives next to the config file (`voiceprints.json` by default) and is deliberately kept out of the knowledge library.
+
+The encoder is an external CLI named by `voiceprint_encoder_path`. Patro invokes it as `<binary> <wav-path>` with a 16 kHz mono WAV and expects one JSON object on stdout:
+
+```json
+{"model": "wespeaker_en_voxceleb_CAM++", "vector": [0.1, -0.2, ...]}
+```
+
+The `model` string is the gallery signature: the gallery records the encoder model that built it, and identification refuses a gallery built by a different model. A reference encoder ships at `tools/voiceprint-encoder/encoder.py`; it runs with `uv run --with sherpa-onnx python`, needs the ONNX model path in `VOICEPRINT_MODEL`, and its docstring has the model download URL. A short wrapper script can export the model and exec it:
+
+```bash
+#!/usr/bin/env bash
+export VOICEPRINT_MODEL="$HOME/models/wespeaker_en_voxceleb_CAM++.onnx"
+exec uv run --with sherpa-onnx python /absolute/path/to/tools/voiceprint-encoder/encoder.py "$@"
+```
+
+Point `voiceprint_encoder_path` at that wrapper (with an absolute path, since services do not read your shell profile).
+
+Speaker identification also requires **`ffmpeg` on PATH** (or set `ffmpeg_path`): each recording is decoded once to 16 kHz mono PCM, and the diarized slices are cut in memory.
+
+`voice_match_threshold` (default `0.55`) and `voice_match_margin` (default `0.10`) — the cosine acceptance threshold and the required gap over the runner-up — are starting values; calibrate them on real recordings. There is no forced guess: an unmatched speaker stays unknown and keeps its diarized label (Speaker A/B/C).
+
 ## Testing without spending API credits
 
 Use `--mock` mode to verify the whole pipeline without calling AssemblyAI or any AI backend:
