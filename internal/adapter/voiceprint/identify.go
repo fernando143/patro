@@ -101,11 +101,11 @@ func Identify(ctx context.Context, opts IdentifyOptions) (*Identification, error
 }
 
 type cluster struct {
-	speaker   string
-	intervals [][2]int64
-	seconds   float64
-	samples   int64
-	wavPath   string
+	speaker     string
+	intervals   [][2]int64
+	seconds     float64
+	sampleCount int64
+	wavPath     string
 }
 
 type segment struct {
@@ -149,6 +149,7 @@ func writeClusters(opts IdentifyOptions) ([]*cluster, error) {
 	sort.SliceStable(segments, func(i, j int) bool { return segments[i].start < segments[j].start })
 
 	writers := map[*cluster]*audio.WAVWriter{}
+	created := make([]string, 0, len(order))
 	closeAll := func() error {
 		var firstErr error
 		for _, c := range order {
@@ -162,67 +163,74 @@ func writeClusters(opts IdentifyOptions) ([]*cluster, error) {
 		}
 		return firstErr
 	}
+	cleanup := func() {
+		closeAll()
+		for _, path := range created {
+			os.Remove(path)
+		}
+	}
 	for _, c := range order {
 		w, err := audio.NewWAVWriter(c.wavPath, int(rate))
 		if err != nil {
-			closeAll()
+			cleanup()
 			return nil, err
 		}
 		writers[c] = w
+		created = append(created, c.wavPath)
 	}
 
 	buf := make([]int16, 8192)
+	active := make([]segment, 0, 4)
+	pending := 0
 	var pos int64
-	segIdx := 0
 	for {
 		n, err := opts.Samples.Read(buf)
 		if n > 0 {
 			chunk := buf[:n]
-			off := 0
-			for off < n {
-				cur := pos + int64(off)
-				for segIdx < len(segments) && segments[segIdx].end <= cur {
-					segIdx++
-				}
-				if segIdx >= len(segments) {
-					break
-				}
-				seg := segments[segIdx]
-				if seg.start > cur {
-					skip := seg.start - cur
-					if skip > int64(n-off) {
-						break
-					}
-					off += int(skip)
+			chunkEnd := pos + int64(n)
+			for pending < len(segments) && segments[pending].start < chunkEnd {
+				active = append(active, segments[pending])
+				pending++
+			}
+			kept := active[:0]
+			for _, seg := range active {
+				if seg.end <= pos {
 					continue
 				}
-				end := seg.end
-				if limit := cur + int64(n-off); limit < end {
-					end = limit
+				kept = append(kept, seg)
+				from := seg.start
+				if from < pos {
+					from = pos
 				}
-				count := int(end - cur)
+				to := seg.end
+				if to > chunkEnd {
+					to = chunkEnd
+				}
+				count := int(to - from)
 				if count <= 0 {
-					break
+					continue
 				}
-				if writeErr := writers[seg.c].Write(chunk[off : off+count]); writeErr != nil {
-					closeAll()
+				offset := int(from - pos)
+				if writeErr := writers[seg.c].Write(chunk[offset : offset+count]); writeErr != nil {
+					cleanup()
 					return nil, writeErr
 				}
-				seg.c.samples += int64(count)
-				seg.c.seconds = float64(seg.c.samples) / float64(rate)
-				off += count
+				seg.c.sampleCount += int64(count)
+				seg.c.seconds = float64(seg.c.sampleCount) / float64(rate)
 			}
-			pos += int64(n)
+			active = kept
+			pos = chunkEnd
 		}
 		if err != nil {
 			if err == io.EOF {
 				break
 			}
-			closeAll()
+			cleanup()
 			return nil, err
 		}
 	}
 	if err := closeAll(); err != nil {
+		cleanup()
 		return nil, err
 	}
 	return order, nil

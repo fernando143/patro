@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"testing"
 	"time"
 
@@ -485,5 +486,37 @@ func TestIdentifyRoutesAcrossChunkBoundaries(t *testing.T) {
 	}
 	if got := id.Speakers["B"].Seconds; got < 0.99 || got > 1.01 {
 		t.Errorf("B.Seconds = %v, want 1.0", got)
+	}
+}
+
+func TestIdentifyDuplicatesSamplesForOverlappingUtterances(t *testing.T) {
+	pcm := pcmOf(3)
+	enc := &fakeEncoder{model: "m1", byLen: func(int) []float32 { return []float32{1, 0} }}
+	_, err := Identify(context.Background(), IdentifyOptions{
+		Samples: streamOf(pcm.Samples, 5),
+		Utterances: []meeting.Utterance{
+			{Speaker: "A", Start: 0, End: 2000},
+			{Speaker: "B", Start: 1000, End: 3000},
+		},
+		Encoder:           enc,
+		Gallery:           galleryFor(),
+		Thresholds:        Thresholds{Match: 0.60, Margin: 0.10},
+		WorkDir:           t.TempDir(),
+		MinClusterSeconds: 1,
+	})
+	if err != nil {
+		t.Fatalf("Identify: %v", err)
+	}
+	want := []int{2000 * 16, 2000 * 16}
+	if len(enc.sizes) == 0 {
+		t.Fatal("encoder was never called")
+	}
+	got := append([]int(nil), enc.sizes...)
+	sort.Ints(got)
+	for i, w := range want {
+		if got[i] != w {
+			t.Errorf("cluster sample counts = %v, want both clusters to hold %d samples (overlap duplicated)", got, w)
+			break
+		}
 	}
 }

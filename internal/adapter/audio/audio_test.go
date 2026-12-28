@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -235,5 +236,33 @@ func TestStreamCloseReportsDecodeFailure(t *testing.T) {
 	}
 	if err := stream.Close(); err == nil {
 		t.Fatal("Stream.Close error = nil, want an error when ffmpeg failed")
+	}
+}
+
+func TestStreamCloseIncludesFFmpegDiagnostics(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	missing := filepath.Join(t.TempDir(), "nope.mkv")
+	stream, openErr := Open(context.Background(), ffmpeg, missing)
+	if openErr != nil {
+		if !strings.Contains(openErr.Error(), "nope.mkv") && !strings.Contains(openErr.Error(), "No such file") {
+			t.Errorf("Open error = %v, want ffmpeg's diagnostic to surface", openErr)
+		}
+		return
+	}
+	buf := make([]int16, 16)
+	for {
+		if _, readErr := stream.Read(buf); readErr != nil {
+			break
+		}
+	}
+	closeErr := stream.Close()
+	if closeErr == nil {
+		t.Fatal("Stream.Close error = nil, want an error when ffmpeg failed")
+	}
+	if !strings.Contains(closeErr.Error(), "No such file") {
+		t.Errorf("Close error = %v, want ffmpeg's stderr detail", closeErr)
 	}
 }

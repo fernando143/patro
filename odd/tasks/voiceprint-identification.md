@@ -130,3 +130,12 @@ recorded here instead of splitting a package that only makes sense whole.
   encoder receives exactly the covered samples (1500 ms and 1000 ms worth), so
   chunk boundaries and dropped silence are pinned. The per-cluster WAV is named
   by cluster index, which also removes the speaker label from the temp path.
+
+- **L17** (review follow-up, measured): two review findings from
+  `review-be0fb760cd99e14b` were real and are fixed: `Stream.stderr` now holds
+  the `*bytes.Buffer` pointer (the value copy froze `len` at 0, so ffmpeg's
+  diagnostic never reached the error), and `writeClusters` keeps an active
+  segment set so overlapping utterances receive the shared samples in both
+  clusters instead of silently truncating the later one. `cluster.samples`
+  became `cluster.sampleCount`, and partial `.wav` files are removed when
+  writing fails.

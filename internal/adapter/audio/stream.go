@@ -17,7 +17,7 @@ type Stream struct {
 	rate    int
 	pipe    io.ReadCloser
 	cmd     *exec.Cmd
-	stderr  bytes.Buffer
+	stderr  *bytes.Buffer
 	pending []byte
 	err     error
 }
@@ -41,7 +41,7 @@ func Open(ctx context.Context, ffmpegPath, inputPath string) (*Stream, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", filepath.Base(inputPath), err)
 	}
-	return &Stream{rate: SampleRate, pipe: pipe, cmd: cmd, stderr: *stderr}, nil
+	return &Stream{rate: SampleRate, pipe: pipe, cmd: cmd, stderr: stderr}, nil
 }
 
 func (s *Stream) SampleRate() int {
