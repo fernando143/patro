@@ -13,17 +13,21 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/fernando143/patro/internal/adapter/analyzer"
+	"github.com/fernando143/patro/internal/adapter/audio"
 	"github.com/fernando143/patro/internal/adapter/searchindex"
 	"github.com/fernando143/patro/internal/adapter/state"
 	"github.com/fernando143/patro/internal/adapter/status"
 	"github.com/fernando143/patro/internal/adapter/transcriber"
 	"github.com/fernando143/patro/internal/adapter/vectors"
+	"github.com/fernando143/patro/internal/adapter/voiceprint"
 	"github.com/fernando143/patro/internal/domain/knowledge"
 	"github.com/fernando143/patro/internal/domain/meeting"
 	"github.com/fernando143/patro/internal/platform/config"
@@ -41,12 +45,18 @@ import (
 // = 600s).
 const grayZoneTimeoutSeconds = 60
 
+const identifyTimeoutSeconds = 120
+
 // TranscribeFunc turns one video file into a transcript.
 type TranscribeFunc func(ctx context.Context, videoPath string, cfg *config.Config) (*meeting.TranscriptResult, error)
 
 // AnalyzeFunc distills a transcript into structured knowledge, given the
 // topics already present in the library.
 type AnalyzeFunc func(ctx context.Context, t *meeting.TranscriptResult, existing []meeting.TopicRef) (*meeting.AnalysisResult, error)
+
+// IdentifyFunc names the diarized speakers of a transcript against the
+// voiceprint gallery. It returns nil when nothing was identified.
+type IdentifyFunc func(ctx context.Context, videoPath string, t *meeting.TranscriptResult, cfg *config.Config) (*voiceprint.Identification, error)
 
 // ------------------------------------------------------------------- real fns
 
@@ -81,6 +91,38 @@ func MakeAnalyzeFunc(cfg *config.Config) AnalyzeFunc {
 			StateDir:   cfg.StateDir(),
 		})
 	}
+}
+
+// RealIdentify decodes the recording once, embeds each diarized speaker
+// cluster with the configured encoder and matches it against the gallery.
+func RealIdentify(ctx context.Context, videoPath string, t *meeting.TranscriptResult, cfg *config.Config) (*voiceprint.Identification, error) {
+	gallery, err := voiceprint.Load(cfg.VoiceprintGalleryPath)
+	if err != nil {
+		return nil, fmt.Errorf("load voiceprint gallery: %w", err)
+	}
+	pcm, err := audio.Decode(ctx, cfg.FFmpegPath, videoPath)
+	if err != nil {
+		return nil, err
+	}
+	workDir, err := os.MkdirTemp("", "patro-identify-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(workDir)
+
+	return voiceprint.Identify(ctx, voiceprint.IdentifyOptions{
+		PCM:        pcm,
+		Utterances: t.Utterances,
+		Encoder:    voiceprint.CLIEncoder{BinaryPath: cfg.VoiceprintEncoderPath, Timeout: identifyTimeoutSeconds * time.Second},
+		Gallery:    gallery,
+		Thresholds: voiceprint.Thresholds{Match: cfg.VoiceMatchThreshold, Margin: cfg.VoiceMatchMargin},
+		WorkDir:    workDir,
+	})
+}
+
+// MockIdentify recognises nobody, so --mock never needs ffmpeg or an encoder.
+func MockIdentify(context.Context, string, *meeting.TranscriptResult, *config.Config) (*voiceprint.Identification, error) {
+	return nil, nil
 }
 
 // ------------------------------------------------------------------- mock fns
@@ -197,7 +239,7 @@ func newReconciler(cfg *config.Config) knowledge.Reconciler {
 // ProcessVideo processes one video end to end. It returns the meeting note
 // path, or "" when the file was skipped (already processed). Errors are
 // propagated to the caller, which logs them.
-func ProcessVideo(ctx context.Context, videoPath string, cfg *config.Config, st *state.State, tracker *status.Tracker, tf TranscribeFunc, af AnalyzeFunc) (string, error) {
+func ProcessVideo(ctx context.Context, videoPath string, cfg *config.Config, st *state.State, tracker *status.Tracker, tf TranscribeFunc, af AnalyzeFunc, idf IdentifyFunc) (string, error) {
 	if st.IsProcessed(videoPath) {
 		logging.Infof("Skipping %s (already processed)", filepath.Base(videoPath))
 		return "", nil
@@ -215,6 +257,19 @@ func ProcessVideo(ctx context.Context, videoPath string, cfg *config.Config, st 
 	transcript, err := tf(ctx, videoPath, cfg)
 	if err != nil {
 		return "", err
+	}
+	if idf != nil {
+		id, idErr := idf(ctx, videoPath, transcript, cfg)
+		if idErr != nil {
+			logging.Warnf("speaker identification skipped for %s: %v", filepath.Base(videoPath), idErr)
+		} else if id != nil {
+			applyIdentification(transcript, id)
+			if err := writeVoiceEvidence(cfg, transcript.ID, id); err != nil {
+				logging.Warnf("speaker identification evidence not written: %v", err)
+			}
+			logging.Infof("Speaker identification for %s: %d of %d clusters recognised",
+				filepath.Base(videoPath), recognisedCount(id), len(id.Speakers))
+		}
 	}
 	tracker.Stage(status.StageAnalyzing)
 	analysis, err := af(ctx, transcript, lib.ExistingTopicsRecent(cfg.TopicPromptLimit))
@@ -236,6 +291,36 @@ func ProcessVideo(ctx context.Context, videoPath string, cfg *config.Config, st 
 	logging.Infof("Done: %s -> %s", filepath.Base(videoPath), notePath)
 	tracker.Done(videoPath, analysis.Title)
 	return notePath, nil
+}
+
+func applyIdentification(t *meeting.TranscriptResult, id *voiceprint.Identification) {
+	for i := range t.Utterances {
+		if res, ok := id.Speakers[t.Utterances[i].Speaker]; ok && res.Person != "" {
+			t.Utterances[i].Identity = res.Person
+		}
+	}
+}
+
+func recognisedCount(id *voiceprint.Identification) int {
+	n := 0
+	for _, res := range id.Speakers {
+		if res.Person != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func writeVoiceEvidence(cfg *config.Config, transcriptID string, id *voiceprint.Identification) error {
+	dir := filepath.Join(cfg.StateDir(), "voice")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(id, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, transcriptID+".json"), append(data, '\n'), 0o600)
 }
 
 // rebuildSearchIndex refreshes the derived BM25 index from the Markdown

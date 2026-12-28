@@ -43,6 +43,13 @@ const (
 	// formatter, the caller (pipeline) passes an already recency-capped
 	// list via Library.ExistingTopicsRecent(n) instead of every topic.
 	defaultTopicPromptLimit = 50
+	// defaultFFmpegPath is resolved on PATH when decoding audio for speaker
+	// identification; defaultVoiceMatchThreshold / defaultVoiceMatchMargin are
+	// starting values for cosine similarity on speaker embeddings and are meant
+	// to be calibrated per encoder against real recordings.
+	defaultFFmpegPath          = "ffmpeg"
+	defaultVoiceMatchThreshold = 0.55
+	defaultVoiceMatchMargin    = 0.10
 )
 
 var (
@@ -76,6 +83,11 @@ type Config struct {
 	MergeThreshold           float64
 	NewTopicThreshold        float64
 	TopicPromptLimit         int
+	FFmpegPath               string
+	VoiceprintEncoderPath    string
+	VoiceprintGalleryPath    string
+	VoiceMatchThreshold      float64
+	VoiceMatchMargin         float64
 	// BinaryPaths maps an analyzer backend name to the path of its CLI.
 	// Hosted backends have no entry. Use BinaryPath to read it.
 	BinaryPaths map[string]string
@@ -108,6 +120,11 @@ type yamlConfig struct {
 	MergeThreshold           *float64 `yaml:"merge_threshold"`
 	NewTopicThreshold        *float64 `yaml:"new_topic_threshold"`
 	TopicPromptLimit         *int     `yaml:"topic_prompt_limit"`
+	FFmpegPath               *string  `yaml:"ffmpeg_path"`
+	VoiceprintEncoderPath    *string  `yaml:"voiceprint_encoder_path"`
+	VoiceprintGallery        *string  `yaml:"voiceprint_gallery"`
+	VoiceMatchThreshold      *float64 `yaml:"voice_match_threshold"`
+	VoiceMatchMargin         *float64 `yaml:"voice_match_margin"`
 	// Binary paths stay flat, top-level keys — kimi_path, claude_path,
 	// codex_path — because they are already written that way in every
 	// installed config.yaml. Capturing them inline instead of as named
@@ -201,6 +218,11 @@ func Load(flagPath string) (*Config, error) {
 		MergeThreshold:           floatOr(raw.MergeThreshold, defaultMergeThreshold),
 		NewTopicThreshold:        floatOr(raw.NewTopicThreshold, defaultNewTopicThreshold),
 		TopicPromptLimit:         intOr(raw.TopicPromptLimit, defaultTopicPromptLimit),
+		FFmpegPath:               strings.TrimSpace(stringOr(raw.FFmpegPath, defaultFFmpegPath)),
+		VoiceprintEncoderPath:    strings.TrimSpace(stringOr(raw.VoiceprintEncoderPath, "")),
+		VoiceprintGalleryPath:    resolvePath(stringOr(raw.VoiceprintGallery, "voiceprints.json"), dir),
+		VoiceMatchThreshold:      floatOr(raw.VoiceMatchThreshold, defaultVoiceMatchThreshold),
+		VoiceMatchMargin:         floatOr(raw.VoiceMatchMargin, defaultVoiceMatchMargin),
 		BinaryPaths:              binaryPaths(raw.Extra),
 		Dir:                      dir,
 		Path:                     configPath,

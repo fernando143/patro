@@ -16,6 +16,7 @@ import (
 	"github.com/fernando143/patro/internal/adapter/state"
 	"github.com/fernando143/patro/internal/adapter/status"
 	"github.com/fernando143/patro/internal/adapter/vectors"
+	"github.com/fernando143/patro/internal/adapter/voiceprint"
 	"github.com/fernando143/patro/internal/domain/knowledge"
 	"github.com/fernando143/patro/internal/domain/meeting"
 	"github.com/fernando143/patro/internal/platform/config"
@@ -154,7 +155,7 @@ func TestProcessVideoHappyPathMock(t *testing.T) {
 	cfg := newTestCfg(t)
 	st := state.New(t.TempDir())
 
-	notePath, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, MockAnalyze)
+	notePath, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, MockAnalyze, nil)
 	if err != nil {
 		t.Fatalf("ProcessVideo error = %v, want nil", err)
 	}
@@ -182,7 +183,7 @@ func TestProcessVideoRebuildsSearchIndexAfterEachVideo(t *testing.T) {
 			Topics:  []meeting.Topic{{Slug: "first-topic", Name: "First topic", Content: "First searchable detail."}},
 		}, nil
 	}
-	if _, err := ProcessVideo(context.Background(), firstVideo, cfg, st, nil, MockTranscribe, firstAnalysis); err != nil {
+	if _, err := ProcessVideo(context.Background(), firstVideo, cfg, st, nil, MockTranscribe, firstAnalysis, nil); err != nil {
 		t.Fatalf("first ProcessVideo error = %v", err)
 	}
 
@@ -211,7 +212,7 @@ func TestProcessVideoRebuildsSearchIndexAfterEachVideo(t *testing.T) {
 			Topics:  []meeting.Topic{{Slug: "second-topic", Name: "Second topic", Content: "Second searchable detail."}},
 		}, nil
 	}
-	if _, err := ProcessVideo(context.Background(), secondVideo, cfg, st, nil, MockTranscribe, secondAnalysis); err != nil {
+	if _, err := ProcessVideo(context.Background(), secondVideo, cfg, st, nil, MockTranscribe, secondAnalysis, nil); err != nil {
 		t.Fatalf("second ProcessVideo error = %v", err)
 	}
 
@@ -250,7 +251,7 @@ func TestProcessVideoSkipsAlreadyProcessed(t *testing.T) {
 		return nil, errBoom
 	}
 
-	notePath, err := ProcessVideo(context.Background(), video, cfg, st, nil, tf, MockAnalyze)
+	notePath, err := ProcessVideo(context.Background(), video, cfg, st, nil, tf, MockAnalyze, nil)
 	if err != nil {
 		t.Fatalf("ProcessVideo error = %v, want nil (skip)", err)
 	}
@@ -281,7 +282,7 @@ func TestProcessVideoLibraryInitError(t *testing.T) {
 		return nil, errBoom
 	}
 
-	_, err := ProcessVideo(context.Background(), video, cfg, st, nil, tf, MockAnalyze)
+	_, err := ProcessVideo(context.Background(), video, cfg, st, nil, tf, MockAnalyze, nil)
 	if err == nil {
 		t.Fatal("ProcessVideo error = nil, want error when the library root cannot be created")
 	}
@@ -302,7 +303,7 @@ func TestProcessVideoTranscribeError(t *testing.T) {
 		return nil, errBoom
 	}
 
-	_, err := ProcessVideo(context.Background(), video, cfg, st, nil, failTranscribe, af)
+	_, err := ProcessVideo(context.Background(), video, cfg, st, nil, failTranscribe, af, nil)
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("ProcessVideo error = %v, want errBoom", err)
 	}
@@ -320,7 +321,7 @@ func TestProcessVideoAnalyzeError(t *testing.T) {
 	cfg := newTestCfg(t)
 	st := state.New(t.TempDir())
 
-	_, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, failAnalyze)
+	_, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, failAnalyze, nil)
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("ProcessVideo error = %v, want errBoom", err)
 	}
@@ -371,7 +372,7 @@ func TestProcessVideoAddMeetingError(t *testing.T) {
 		t.Cleanup(func() { _ = os.Chmod(transcriptsDir, 0o755) })
 	}
 
-	_, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, MockAnalyze)
+	_, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, MockAnalyze, nil)
 	if err == nil {
 		t.Fatal("ProcessVideo error = nil, want error when the library cannot write the transcript")
 	}
@@ -408,7 +409,7 @@ func TestProcessVideoMarkProcessedError(t *testing.T) {
 		t.Cleanup(func() { _ = os.Chmod(stDir, 0o755) })
 	}
 
-	notePath, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, MockAnalyze)
+	notePath, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, MockAnalyze, nil)
 	if err == nil {
 		t.Fatal("ProcessVideo error = nil, want error when state cannot persist")
 	}
@@ -431,7 +432,7 @@ func TestProcessVideoTrackerNilSafe(t *testing.T) {
 			t.Fatalf("ProcessVideo panicked with a nil tracker: %v", r)
 		}
 	}()
-	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, MockAnalyze); err != nil {
+	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, MockAnalyze, nil); err != nil {
 		t.Fatalf("ProcessVideo error = %v, want nil", err)
 	}
 }
@@ -465,7 +466,7 @@ func TestProcessVideoTrackerStageTransitions(t *testing.T) {
 		return MockAnalyze(ctx, tr, existing)
 	}
 
-	if _, err := ProcessVideo(context.Background(), video, cfg, st, tracker, tf, af); err != nil {
+	if _, err := ProcessVideo(context.Background(), video, cfg, st, tracker, tf, af, nil); err != nil {
 		t.Fatalf("ProcessVideo error = %v", err)
 	}
 	if stageDuringTranscribe != status.StageTranscribing {
@@ -509,7 +510,7 @@ func TestProcessVideoPassesExistingTopics(t *testing.T) {
 		return MockAnalyze(ctx, tr, existing)
 	}
 
-	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, af); err != nil {
+	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, af, nil); err != nil {
 		t.Fatalf("ProcessVideo error = %v", err)
 	}
 	if len(gotExisting) != 1 || gotExisting[0].Slug != "product-roadmap" {
@@ -619,7 +620,7 @@ func TestProcessVideoTopicPromptLimitCapsAndOrdersMostRecentFirst(t *testing.T) 
 		return MockAnalyze(ctx, tr, existing)
 	}
 
-	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, af); err != nil {
+	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, af, nil); err != nil {
 		t.Fatalf("ProcessVideo error = %v", err)
 	}
 
@@ -801,7 +802,7 @@ func TestProcessVideoWiresRealReconcilerMergesSemanticDuplicate(t *testing.T) {
 		}, nil
 	}
 
-	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, af); err != nil {
+	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, af, nil); err != nil {
 		t.Fatalf("ProcessVideo error = %v", err)
 	}
 
@@ -843,5 +844,117 @@ func TestMockAnalyzeShape(t *testing.T) {
 	}
 	if len(res.ActionItems) != 1 {
 		t.Errorf("MockAnalyze action items = %+v, want exactly one", res.ActionItems)
+	}
+}
+
+func identityTestTranscript() *meeting.TranscriptResult {
+	return &meeting.TranscriptResult{
+		ID: "t-voice",
+		Utterances: []meeting.Utterance{
+			{Speaker: "A", Text: "hola", Start: 0, End: 4000},
+			{Speaker: "B", Text: "chau", Start: 4000, End: 8000},
+		},
+		Language: "es",
+	}
+}
+
+func identityTestResult() *voiceprint.Identification {
+	return &voiceprint.Identification{
+		Model: "m1",
+		Speakers: map[string]voiceprint.SpeakerResult{
+			"A": {Person: "fernando", Score: 0.9, Margin: 0.4, Seconds: 4, Intervals: [][2]int64{{0, 4000}}},
+			"B": {Score: 0.2, Margin: 0.1, Seconds: 4, Intervals: [][2]int64{{4000, 8000}}},
+		},
+	}
+}
+
+func TestProcessVideoIdentifiesSpeakersBeforeAnalysis(t *testing.T) {
+	dir := t.TempDir()
+	video := newTestVideo(t, dir, "meeting.mkv")
+	cfg := newTestCfg(t)
+	st := state.New(t.TempDir())
+
+	transcribe := func(context.Context, string, *config.Config) (*meeting.TranscriptResult, error) {
+		return identityTestTranscript(), nil
+	}
+	identify := func(_ context.Context, videoPath string, _ *meeting.TranscriptResult, _ *config.Config) (*voiceprint.Identification, error) {
+		if videoPath != video {
+			t.Errorf("identify videoPath = %q, want %q", videoPath, video)
+		}
+		return identityTestResult(), nil
+	}
+	var seen []meeting.Utterance
+	analyze := func(_ context.Context, tr *meeting.TranscriptResult, _ []meeting.TopicRef) (*meeting.AnalysisResult, error) {
+		seen = append([]meeting.Utterance(nil), tr.Utterances...)
+		return MockAnalyze(context.Background(), tr, nil)
+	}
+
+	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, transcribe, analyze, identify); err != nil {
+		t.Fatalf("ProcessVideo: %v", err)
+	}
+	if len(seen) != 2 || seen[0].Identity != "fernando" || seen[1].Identity != "" {
+		t.Fatalf("analyzer saw %+v, want A recognised as fernando and B left unknown", seen)
+	}
+
+	data, err := os.ReadFile(filepath.Join(cfg.Library, "transcripts", "t-voice.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "fernando: hola\n\nSpeaker B: chau\n"; string(data) != want {
+		t.Errorf("transcript = %q, want %q", data, want)
+	}
+
+	evidence, err := os.ReadFile(filepath.Join(cfg.StateDir(), "voice", "t-voice.json"))
+	if err != nil {
+		t.Fatalf("evidence not written: %v", err)
+	}
+	if !strings.Contains(string(evidence), "fernando") {
+		t.Errorf("evidence = %s, want the recognised person recorded", evidence)
+	}
+}
+
+func TestProcessVideoContinuesWhenIdentificationFails(t *testing.T) {
+	dir := t.TempDir()
+	video := newTestVideo(t, dir, "meeting.mkv")
+	cfg := newTestCfg(t)
+	st := state.New(t.TempDir())
+
+	transcribe := func(context.Context, string, *config.Config) (*meeting.TranscriptResult, error) {
+		return identityTestTranscript(), nil
+	}
+	identify := func(context.Context, string, *meeting.TranscriptResult, *config.Config) (*voiceprint.Identification, error) {
+		return nil, errBoom
+	}
+	var seen []meeting.Utterance
+	analyze := func(_ context.Context, tr *meeting.TranscriptResult, _ []meeting.TopicRef) (*meeting.AnalysisResult, error) {
+		seen = append([]meeting.Utterance(nil), tr.Utterances...)
+		return MockAnalyze(context.Background(), tr, nil)
+	}
+
+	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, transcribe, analyze, identify); err != nil {
+		t.Fatalf("ProcessVideo error = %v, want nil even when identification fails", err)
+	}
+	if len(seen) != 2 || seen[0].Identity != "" {
+		t.Errorf("analyzer saw %+v, want the diarized labels untouched", seen)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.StateDir(), "voice", "t-voice.json")); !os.IsNotExist(err) {
+		t.Errorf("evidence file exists after a failed identification")
+	}
+	if !st.IsProcessed(video) {
+		t.Error("state.IsProcessed = false, want true: identification failure must not block processing")
+	}
+}
+
+func TestProcessVideoSkipsIdentificationWithoutAFunc(t *testing.T) {
+	dir := t.TempDir()
+	video := newTestVideo(t, dir, "meeting.mkv")
+	cfg := newTestCfg(t)
+	st := state.New(t.TempDir())
+
+	if _, err := ProcessVideo(context.Background(), video, cfg, st, nil, MockTranscribe, MockAnalyze, nil); err != nil {
+		t.Fatalf("ProcessVideo: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.StateDir(), "voice")); !os.IsNotExist(err) {
+		t.Errorf("voice evidence directory exists although no IdentifyFunc was supplied")
 	}
 }

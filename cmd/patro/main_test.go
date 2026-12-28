@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/fernando143/patro/internal/adapter/state"
+	"github.com/fernando143/patro/internal/adapter/voiceprint"
 	"github.com/fernando143/patro/internal/domain/knowledge"
 	"github.com/fernando143/patro/internal/domain/meeting"
 	"github.com/fernando143/patro/internal/platform/logging"
@@ -677,5 +679,81 @@ func TestUsageMentionsRunTUI(t *testing.T) {
 	}
 	if strings.Contains(usage, "run dashboard") {
 		t.Error("usage still documents the removed 'run dashboard'")
+	}
+}
+
+func captureStdout(t *testing.T, fn func() int) (string, int) {
+	t.Helper()
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	code := fn()
+	w.Close()
+	os.Stdout = old
+	data, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	return string(data), code
+}
+
+func TestRunVoicesRequiresTarget(t *testing.T) {
+	if got := run([]string{"voices"}); got != 2 {
+		t.Errorf("run(voices) = %d, want 2", got)
+	}
+	if got := run([]string{"voices", "shout"}); got != 2 {
+		t.Errorf("run(voices shout) = %d, want 2", got)
+	}
+}
+
+func TestRunVoicesBuildRequiresDataset(t *testing.T) {
+	cfg := newTmpConfig(t)
+	if got := run([]string{"voices", "build", "--config", cfg}); got != 2 {
+		t.Errorf("run(voices build without --dataset) = %d, want 2", got)
+	}
+}
+
+func TestRunRejectsDatasetOnOtherCommands(t *testing.T) {
+	if got := run([]string{"serve", "--dataset", t.TempDir()}); got != 2 {
+		t.Errorf("run(serve --dataset) = %d, want 2", got)
+	}
+}
+
+func TestRunVoicesBuildEmptyDatasetFails(t *testing.T) {
+	cfg := newTmpConfig(t)
+	if got := run([]string{"voices", "build", "--dataset", t.TempDir(), "--config", cfg}); got != 1 {
+		t.Errorf("run(voices build on an empty dataset) = %d, want 1", got)
+	}
+}
+
+func TestRunVoicesListPrintsPeople(t *testing.T) {
+	cfgPath := newTmpConfig(t)
+	gallery := &voiceprint.Gallery{
+		Version: 1, Model: "m1", Dim: 2,
+		People: map[string]voiceprint.Person{"ana": {Vector: []float32{1, 0}, Clips: 3, Seconds: 12.5}},
+	}
+	if err := voiceprint.Save(filepath.Join(filepath.Dir(cfgPath), "voiceprints.json"), gallery); err != nil {
+		t.Fatal(err)
+	}
+
+	out, code := captureStdout(t, func() int {
+		return run([]string{"voices", "list", "--config", cfgPath})
+	})
+	if code != 0 {
+		t.Fatalf("run(voices list) = %d, want 0", code)
+	}
+	if !strings.Contains(out, "ana") || !strings.Contains(out, "m1") {
+		t.Errorf("output = %q, want the enrolled person and the model", out)
+	}
+}
+
+func TestRunVoicesListMissingGalleryFails(t *testing.T) {
+	cfg := newTmpConfig(t)
+	if got := run([]string{"voices", "list", "--config", cfg}); got != 1 {
+		t.Errorf("run(voices list without a gallery) = %d, want 1", got)
 	}
 }

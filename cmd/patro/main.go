@@ -77,6 +77,10 @@ Usage:
                                            re-attempt reconciliation for flagged topics
   patro reconcile --all --dry-run [--config PATH]
                                            Preview historical topic merge proposals (read-only)
+  patro voices build --dataset DIR [--config PATH]
+                                          Build the voiceprint gallery from a dataset
+                                          directory with one folder per person
+  patro voices list [--config PATH]       List the enrolled voiceprints
   patro run web [--port N] [--config PATH]
                                           Serve the knowledge library locally (Ctrl+C to stop)
   patro run tui [--config PATH]           Menu: live status dashboard and settings
@@ -88,6 +92,7 @@ Options:
   --all           Inspect every historical topic (reconcile only)
   --dry-run       Print the historical migration plan without changing files
   --port N        Port for 'run web' (default: 8765)
+  --dataset DIR   Directory holding one folder of audio clips per person (voices only)
   --date YYYY-MM-DD
                   Date for a new meeting note (regenerate only; required unless a prior
                   note for the transcript already exists)
@@ -112,7 +117,8 @@ type cliOptions struct {
 	port int
 	// date is --date's validated YYYY-MM-DD value, only meaningful for
 	// "regenerate" (D6: rejected on every other command).
-	date string
+	date    string
+	dataset string
 }
 
 func main() {
@@ -142,6 +148,10 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "patro: --date is only valid with regenerate")
 		return 2
 	}
+	if opts.dataset != "" && !(opts.command == "voices" && opts.file == "build") {
+		fmt.Fprintln(os.Stderr, "patro: --dataset is only valid with voices build")
+		return 2
+	}
 
 	switch opts.command {
 	case "":
@@ -161,6 +171,8 @@ func run(args []string) int {
 		return runReconcile(opts)
 	case "run":
 		return runSubcommand(opts)
+	case "voices":
+		return runVoices(opts)
 	default:
 		fmt.Fprintf(os.Stderr, "patro: unknown command %q\n", opts.command)
 		fmt.Fprint(os.Stderr, usage)
@@ -216,6 +228,14 @@ func parseArgs(args []string) (*cliOptions, error) {
 				return nil, err
 			}
 			opts.date = date
+		case arg == "--dataset":
+			i++
+			if i >= len(args) {
+				return nil, errors.New("--dataset requires a value")
+			}
+			opts.dataset = args[i]
+		case strings.HasPrefix(arg, "--dataset="):
+			opts.dataset = strings.TrimPrefix(arg, "--dataset=")
 		case arg == "--mock":
 			opts.mock = true
 		case arg == "--all":
@@ -264,8 +284,10 @@ func runPipeline(opts *cliOptions) int {
 
 	var transcribeFn pipeline.TranscribeFunc
 	var analyzeFn pipeline.AnalyzeFunc
+	var identifyFn pipeline.IdentifyFunc
 	if opts.mock {
 		transcribeFn, analyzeFn = pipeline.MockTranscribe, pipeline.MockAnalyze
+		identifyFn = pipeline.MockIdentify
 		logging.Infof("Mock mode: AssemblyAI will NOT be called")
 	} else {
 		// Fail fast with a clear message when the key is missing.
@@ -275,6 +297,7 @@ func runPipeline(opts *cliOptions) int {
 		}
 		transcribeFn = pipeline.RealTranscribe
 		analyzeFn = pipeline.MakeAnalyzeFunc(cfg)
+		identifyFn = pipeline.RealIdentify
 	}
 
 	st := state.New(cfg.StateDir())
@@ -287,7 +310,7 @@ func runPipeline(opts *cliOptions) int {
 			logging.Errorf("File not found: %s", video)
 			return 1
 		}
-		if _, err := pipeline.ProcessVideo(ctx, video, cfg, st, nil, transcribeFn, analyzeFn); err != nil {
+		if _, err := pipeline.ProcessVideo(ctx, video, cfg, st, nil, transcribeFn, analyzeFn, identifyFn); err != nil {
 			logging.Errorf("Failed to process %s: %v", video, err)
 			return 1
 		}
@@ -313,7 +336,7 @@ func runPipeline(opts *cliOptions) int {
 	}()
 
 	w := watcher.New(watcher.OptionsFrom(cfg), func(path string) {
-		if _, err := pipeline.ProcessVideo(ctx, path, cfg, st, tracker, transcribeFn, analyzeFn); err != nil {
+		if _, err := pipeline.ProcessVideo(ctx, path, cfg, st, tracker, transcribeFn, analyzeFn, identifyFn); err != nil {
 			logging.Errorf("Failed to process %s: %v", path, err)
 			tracker.Fail(path, err.Error())
 		}

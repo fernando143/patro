@@ -494,3 +494,55 @@ func TestLoadAbsolutePathsAreKept(t *testing.T) {
 		t.Errorf("Inbox = %q, want %q", cfg.Inbox, inbox)
 	}
 }
+
+func TestLoadVoiceprintDefaults(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := Load(filepath.Join(dir, "config.yaml"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.FFmpegPath != "ffmpeg" {
+		t.Errorf("FFmpegPath = %q, want %q", cfg.FFmpegPath, "ffmpeg")
+	}
+	if cfg.VoiceprintEncoderPath != "" {
+		t.Errorf("VoiceprintEncoderPath = %q, want empty by default", cfg.VoiceprintEncoderPath)
+	}
+	if want := filepath.Join(dir, "voiceprints.json"); cfg.VoiceprintGalleryPath != want {
+		t.Errorf("VoiceprintGalleryPath = %q, want %q", cfg.VoiceprintGalleryPath, want)
+	}
+	if cfg.VoiceMatchThreshold != 0.55 {
+		t.Errorf("VoiceMatchThreshold = %v, want 0.55", cfg.VoiceMatchThreshold)
+	}
+	if cfg.VoiceMatchMargin != 0.10 {
+		t.Errorf("VoiceMatchMargin = %v, want 0.10", cfg.VoiceMatchMargin)
+	}
+}
+
+func TestLoadVoiceprintOverrides(t *testing.T) {
+	dir := t.TempDir()
+	path := writeConfig(t, dir, `ffmpeg_path: /opt/bin/ffmpeg
+voiceprint_encoder_path: /opt/bin/voice-encoder
+voiceprint_gallery: voices/gallery.json
+voice_match_threshold: 0.71
+voice_match_margin: 0.05
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.FFmpegPath != "/opt/bin/ffmpeg" {
+		t.Errorf("FFmpegPath = %q, want /opt/bin/ffmpeg", cfg.FFmpegPath)
+	}
+	if cfg.VoiceprintEncoderPath != "/opt/bin/voice-encoder" {
+		t.Errorf("VoiceprintEncoderPath = %q, want /opt/bin/voice-encoder", cfg.VoiceprintEncoderPath)
+	}
+	if want := filepath.Join(dir, "voices/gallery.json"); cfg.VoiceprintGalleryPath != want {
+		t.Errorf("VoiceprintGalleryPath = %q, want %q", cfg.VoiceprintGalleryPath, want)
+	}
+	if cfg.VoiceMatchThreshold != 0.71 {
+		t.Errorf("VoiceMatchThreshold = %v, want 0.71", cfg.VoiceMatchThreshold)
+	}
+	if cfg.VoiceMatchMargin != 0.05 {
+		t.Errorf("VoiceMatchMargin = %v, want 0.05", cfg.VoiceMatchMargin)
+	}
+}
