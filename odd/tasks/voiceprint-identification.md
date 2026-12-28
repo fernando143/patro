@@ -119,3 +119,14 @@ recorded here instead of splitting a package that only makes sense whole.
 - **L14** (decision): the reference encoder reads the model path from
   `VOICEPRINT_MODEL` (and an optional `VOICEPRINT_MODEL_ID`) so the patro-side
   contract stays exactly `<binary> <wav-path>` with one JSON object on stdout.
+
+- **L15** (decision, user): chose streaming over the duration cap to bound
+  identification memory. `audio.Open` now streams ffmpeg's s16le output and
+  `voiceprint.Identify` routes each chunk to a per-cluster WAV whose header is
+  patched with Seek on Close, so peak memory no longer grows with recording
+  length. `audio.Decode` stays for the short clips of a gallery build.
+- **L16** (evidence, measured): `TestIdentifyRoutesAcrossChunkBoundaries` reads
+  7-sample chunks over a recording with a gap between speakers and checks the
+  encoder receives exactly the covered samples (1500 ms and 1000 ms worth), so
+  chunk boundaries and dropped silence are pinned. The per-cluster WAV is named
+  by cluster index, which also removes the speaker label from the temp path.

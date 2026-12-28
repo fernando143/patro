@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -21,6 +22,7 @@ type fakeEncoder struct {
 	byLen func(samples int) []float32
 	calls int
 	fail  error
+	sizes []int
 }
 
 func (f *fakeEncoder) Embed(_ context.Context, wavPath string) (Embedding, error) {
@@ -33,6 +35,7 @@ func (f *fakeEncoder) Embed(_ context.Context, wavPath string) (Embedding, error
 		return Embedding{}, err
 	}
 	samples := int(info.Size()-44) / 2
+	f.sizes = append(f.sizes, samples)
 	return Embedding{Model: f.model, Vector: f.byLen(samples)}, nil
 }
 
@@ -309,6 +312,36 @@ func TestCosineOfIdenticalVectorsIsOne(t *testing.T) {
 	}
 }
 
+type sliceReader struct {
+	samples []int16
+	chunk   int
+	pos     int
+}
+
+func (r *sliceReader) SampleRate() int { return audio.SampleRate }
+
+func (r *sliceReader) Read(p []int16) (int, error) {
+	if r.pos >= len(r.samples) {
+		return 0, io.EOF
+	}
+	n := len(p)
+	if r.chunk > 0 && n > r.chunk {
+		n = r.chunk
+	}
+	if rest := len(r.samples) - r.pos; n > rest {
+		n = rest
+	}
+	copy(p, r.samples[r.pos:r.pos+n])
+	r.pos += n
+	return n, nil
+}
+
+func (r *sliceReader) Close() error { return nil }
+
+func streamOf(samples []int16, chunk int) *sliceReader {
+	return &sliceReader{samples: samples, chunk: chunk}
+}
+
 func pcmOf(seconds int) *audio.PCM {
 	samples := make([]int16, audio.SampleRate*seconds)
 	for i := range samples {
@@ -334,7 +367,7 @@ func TestIdentifyGroupsSpeakerClusters(t *testing.T) {
 		return []float32{0, 1}
 	}}
 	id, err := Identify(context.Background(), IdentifyOptions{
-		PCM:               pcmOf(6),
+		Samples:           streamOf(pcmOf(6).Samples, 0),
 		Utterances:        utterances(),
 		Encoder:           enc,
 		Gallery:           galleryFor(),
@@ -373,7 +406,7 @@ func TestIdentifyGroupsSpeakerClusters(t *testing.T) {
 func TestIdentifyLeavesShortClustersUnknown(t *testing.T) {
 	enc := &fakeEncoder{model: "m1", byLen: func(int) []float32 { return []float32{1, 0} }}
 	id, err := Identify(context.Background(), IdentifyOptions{
-		PCM:               pcmOf(6),
+		Samples:           streamOf(pcmOf(6).Samples, 0),
 		Utterances:        utterances(),
 		Encoder:           enc,
 		Gallery:           galleryFor(),
@@ -392,7 +425,7 @@ func TestIdentifyLeavesShortClustersUnknown(t *testing.T) {
 func TestIdentifyRejectsModelMismatch(t *testing.T) {
 	enc := &fakeEncoder{model: "other", byLen: func(int) []float32 { return []float32{1, 0} }}
 	_, err := Identify(context.Background(), IdentifyOptions{
-		PCM:               pcmOf(6),
+		Samples:           streamOf(pcmOf(6).Samples, 0),
 		Utterances:        utterances(),
 		Encoder:           enc,
 		Gallery:           galleryFor(),
@@ -422,5 +455,35 @@ func TestIdentificationJSONShape(t *testing.T) {
 	}
 	if back.Speakers["A"].Person != "ana" || back.Speakers["A"].Intervals[0][1] != 500 {
 		t.Errorf("round trip = %+v, want the same identification", back)
+	}
+}
+
+func TestIdentifyRoutesAcrossChunkBoundaries(t *testing.T) {
+	pcm := pcmOf(3)
+	enc := &fakeEncoder{model: "m1", byLen: func(int) []float32 { return []float32{1, 0} }}
+	id, err := Identify(context.Background(), IdentifyOptions{
+		Samples: streamOf(pcm.Samples, 7),
+		Utterances: []meeting.Utterance{
+			{Speaker: "A", Start: 0, End: 1500},
+			{Speaker: "B", Start: 2000, End: 3000},
+		},
+		Encoder:           enc,
+		Gallery:           galleryFor(),
+		Thresholds:        Thresholds{Match: 0.60, Margin: 0.10},
+		WorkDir:           t.TempDir(),
+		MinClusterSeconds: 1,
+	})
+	if err != nil {
+		t.Fatalf("Identify: %v", err)
+	}
+	want := []int{1500 * 16, 1000 * 16}
+	if len(enc.sizes) != 2 || enc.sizes[0] != want[0] || enc.sizes[1] != want[1] {
+		t.Errorf("encoder saw sample counts %v, want %v (silence between utterances must be dropped)", enc.sizes, want)
+	}
+	if got := id.Speakers["A"].Seconds; got < 1.49 || got > 1.51 {
+		t.Errorf("A.Seconds = %v, want 1.5", got)
+	}
+	if got := id.Speakers["B"].Seconds; got < 0.99 || got > 1.01 {
+		t.Errorf("B.Seconds = %v, want 1.0", got)
 	}
 }

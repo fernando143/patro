@@ -142,3 +142,98 @@ func TestDecodeProduces16kMonoPCM(t *testing.T) {
 		t.Errorf("sample 100 = %d, want %d", got, samples[100])
 	}
 }
+
+func TestWAVWriterPatchesHeaderOnClose(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cluster.wav")
+	w, err := NewWAVWriter(path, 16000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Write([]int16{5, 6, 7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Write([]int16{8, 9}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != 44+5*2 {
+		t.Fatalf("file length = %d, want %d", len(data), 44+5*2)
+	}
+	if string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
+		t.Errorf("header = %q, want RIFF/WAVE", data[0:12])
+	}
+	if got := binary.LittleEndian.Uint32(data[40:44]); got != 10 {
+		t.Errorf("data size = %d, want 10", got)
+	}
+	for i, want := range []int16{5, 6, 7, 8, 9} {
+		if got := int16(binary.LittleEndian.Uint16(data[44+i*2 : 46+i*2])); got != want {
+			t.Errorf("sample %d = %d, want %d", i, got, want)
+		}
+	}
+}
+
+func TestStreamReadsEverySampleAcrossBufferBoundaries(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	src := filepath.Join(t.TempDir(), "pattern.wav")
+	samples := make([]int16, 1000)
+	for i := range samples {
+		samples[i] = int16(i % 97)
+	}
+	if err := WriteWAV(src, 16000, samples); err != nil {
+		t.Fatal(err)
+	}
+
+	stream, err := Open(context.Background(), ffmpeg, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+
+	var got []int16
+	buf := make([]int16, 7)
+	for {
+		n, err := stream.Read(buf)
+		got = append(got, buf[:n]...)
+		if err != nil {
+			break
+		}
+	}
+	if len(got) != len(samples) {
+		t.Fatalf("read %d samples, want %d", len(got), len(samples))
+	}
+	for i := range samples {
+		if got[i] != samples[i] {
+			t.Fatalf("sample %d = %d, want %d", i, got[i], samples[i])
+		}
+	}
+}
+
+func TestStreamCloseReportsDecodeFailure(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	stream, err := Open(context.Background(), ffmpeg, filepath.Join(t.TempDir(), "nope.mkv"))
+	if err != nil {
+		return
+	}
+	buf := make([]int16, 16)
+	for {
+		if _, readErr := stream.Read(buf); readErr != nil {
+			break
+		}
+	}
+	if err := stream.Close(); err == nil {
+		t.Fatal("Stream.Close error = nil, want an error when ffmpeg failed")
+	}
+}

@@ -104,24 +104,32 @@ func RealIdentify(ctx context.Context, videoPath string, t *meeting.TranscriptRe
 	if err != nil {
 		return nil, fmt.Errorf("load voiceprint gallery: %w", err)
 	}
-	pcm, err := audio.Decode(ctx, cfg.FFmpegPath, videoPath)
-	if err != nil {
-		return nil, err
-	}
 	workDir, err := os.MkdirTemp("", "patro-identify-*")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(workDir)
 
-	return voiceprint.Identify(ctx, voiceprint.IdentifyOptions{
-		PCM:        pcm,
+	stream, err := audio.Open(ctx, cfg.FFmpegPath, videoPath)
+	if err != nil {
+		return nil, err
+	}
+	id, identifyErr := voiceprint.Identify(ctx, voiceprint.IdentifyOptions{
+		Samples:    stream,
 		Utterances: t.Utterances,
 		Encoder:    voiceprint.CLIEncoder{BinaryPath: cfg.VoiceprintEncoderPath, Timeout: identifyTimeoutSeconds * time.Second},
 		Gallery:    gallery,
 		Thresholds: voiceprint.Thresholds{Match: cfg.VoiceMatchThreshold, Margin: cfg.VoiceMatchMargin},
 		WorkDir:    workDir,
 	})
+	closeErr := stream.Close()
+	if identifyErr != nil {
+		return nil, identifyErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	return id, nil
 }
 
 // MockIdentify recognises nobody, so --mock never needs ffmpeg or an encoder.

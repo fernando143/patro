@@ -3,6 +3,7 @@ package voiceprint
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -32,8 +33,14 @@ type Identification struct {
 	Speakers map[string]SpeakerResult `json:"speakers"`
 }
 
+type SampleReader interface {
+	SampleRate() int
+	Read(p []int16) (int, error)
+	Close() error
+}
+
 type IdentifyOptions struct {
-	PCM               *audio.PCM
+	Samples           SampleReader
 	Utterances        []meeting.Utterance
 	Encoder           Encoder
 	Gallery           *Gallery
@@ -47,7 +54,7 @@ func Identify(ctx context.Context, opts IdentifyOptions) (*Identification, error
 		return nil, fmt.Errorf("no voiceprint gallery")
 	}
 	id := &Identification{Model: opts.Gallery.Model, Speakers: map[string]SpeakerResult{}}
-	if opts.PCM == nil || len(opts.Gallery.People) == 0 {
+	if opts.Samples == nil || len(opts.Gallery.People) == 0 {
 		return id, nil
 	}
 
@@ -56,28 +63,31 @@ func Identify(ctx context.Context, opts IdentifyOptions) (*Identification, error
 		minSeconds = DefaultMinClusterSeconds
 	}
 
-	for _, c := range groupClusters(opts.PCM, opts.Utterances) {
+	clusters, err := writeClusters(opts)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		for _, c := range clusters {
+			os.Remove(c.wavPath)
+		}
+	}()
+
+	for _, c := range clusters {
 		result := SpeakerResult{Intervals: c.intervals, Seconds: c.seconds}
 		if c.seconds < minSeconds {
 			id.Speakers[c.speaker] = result
 			continue
 		}
-
-		wavPath := filepath.Join(opts.WorkDir, fmt.Sprintf("cluster-%s.wav", c.speaker))
-		if err := audio.WriteWAV(wavPath, opts.PCM.SampleRate, c.samples); err != nil {
+		emb, err := opts.Encoder.Embed(ctx, c.wavPath)
+		if err != nil {
 			return nil, err
-		}
-		emb, embedErr := opts.Encoder.Embed(ctx, wavPath)
-		os.Remove(wavPath)
-		if embedErr != nil {
-			return nil, embedErr
 		}
 		if emb.Model != opts.Gallery.Model {
 			return nil, fmt.Errorf(
 				"voiceprint model mismatch: gallery was built with %q, the encoder reports %q",
 				opts.Gallery.Model, emb.Model)
 		}
-
 		person, score, margin, err := Match(emb.Vector, opts.Gallery, opts.Thresholds)
 		if err != nil {
 			return nil, err
@@ -94,31 +104,128 @@ type cluster struct {
 	speaker   string
 	intervals [][2]int64
 	seconds   float64
-	samples   []int16
+	samples   int64
+	wavPath   string
 }
 
-func groupClusters(pcm *audio.PCM, utterances []meeting.Utterance) []*cluster {
+type segment struct {
+	c     *cluster
+	start int64
+	end   int64
+}
+
+func writeClusters(opts IdentifyOptions) ([]*cluster, error) {
+	rate := int64(opts.Samples.SampleRate())
+	if rate <= 0 {
+		rate = audio.SampleRate
+	}
+
 	index := map[string]*cluster{}
 	var order []*cluster
-	for _, u := range utterances {
+	var segments []segment
+	for _, u := range opts.Utterances {
 		if u.End <= u.Start {
-			continue
-		}
-		clip := pcm.ClipMs(u.Start, u.End)
-		if len(clip) == 0 {
 			continue
 		}
 		c := index[u.Speaker]
 		if c == nil {
-			c = &cluster{speaker: u.Speaker}
+			c = &cluster{
+				speaker: u.Speaker,
+				wavPath: filepath.Join(opts.WorkDir, fmt.Sprintf("cluster-%d.wav", len(order))),
+			}
 			index[u.Speaker] = c
 			order = append(order, c)
 		}
 		c.intervals = append(c.intervals, [2]int64{u.Start, u.End})
-		c.samples = append(c.samples, clip...)
-		c.seconds += float64(len(clip)) / float64(pcm.SampleRate)
+		segments = append(segments, segment{
+			c:     c,
+			start: u.Start * rate / 1000,
+			end:   u.End * rate / 1000,
+		})
 	}
-	return order
+	if len(order) == 0 {
+		return nil, nil
+	}
+	sort.SliceStable(segments, func(i, j int) bool { return segments[i].start < segments[j].start })
+
+	writers := map[*cluster]*audio.WAVWriter{}
+	closeAll := func() error {
+		var firstErr error
+		for _, c := range order {
+			w, ok := writers[c]
+			if !ok {
+				continue
+			}
+			if err := w.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		return firstErr
+	}
+	for _, c := range order {
+		w, err := audio.NewWAVWriter(c.wavPath, int(rate))
+		if err != nil {
+			closeAll()
+			return nil, err
+		}
+		writers[c] = w
+	}
+
+	buf := make([]int16, 8192)
+	var pos int64
+	segIdx := 0
+	for {
+		n, err := opts.Samples.Read(buf)
+		if n > 0 {
+			chunk := buf[:n]
+			off := 0
+			for off < n {
+				cur := pos + int64(off)
+				for segIdx < len(segments) && segments[segIdx].end <= cur {
+					segIdx++
+				}
+				if segIdx >= len(segments) {
+					break
+				}
+				seg := segments[segIdx]
+				if seg.start > cur {
+					skip := seg.start - cur
+					if skip > int64(n-off) {
+						break
+					}
+					off += int(skip)
+					continue
+				}
+				end := seg.end
+				if limit := cur + int64(n-off); limit < end {
+					end = limit
+				}
+				count := int(end - cur)
+				if count <= 0 {
+					break
+				}
+				if writeErr := writers[seg.c].Write(chunk[off : off+count]); writeErr != nil {
+					closeAll()
+					return nil, writeErr
+				}
+				seg.c.samples += int64(count)
+				seg.c.seconds = float64(seg.c.samples) / float64(rate)
+				off += count
+			}
+			pos += int64(n)
+		}
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			closeAll()
+			return nil, err
+		}
+	}
+	if err := closeAll(); err != nil {
+		return nil, err
+	}
+	return order, nil
 }
 
 func Match(vector []float32, g *Gallery, th Thresholds) (string, float64, float64, error) {

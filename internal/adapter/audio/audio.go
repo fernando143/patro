@@ -76,23 +76,11 @@ func (p *PCM) index(ms int64) int {
 }
 
 func WriteWAV(path string, sampleRate int, samples []int16) error {
-	dataSize := len(samples) * 2
-	buf := make([]byte, 44+dataSize)
-	copy(buf[0:4], "RIFF")
-	binary.LittleEndian.PutUint32(buf[4:8], uint32(36+dataSize))
-	copy(buf[8:12], "WAVE")
-	copy(buf[12:16], "fmt ")
-	binary.LittleEndian.PutUint32(buf[16:20], 16)
-	binary.LittleEndian.PutUint16(buf[20:22], 1)
-	binary.LittleEndian.PutUint16(buf[22:24], 1)
-	binary.LittleEndian.PutUint32(buf[24:28], uint32(sampleRate))
-	binary.LittleEndian.PutUint32(buf[28:32], uint32(sampleRate*2))
-	binary.LittleEndian.PutUint16(buf[32:34], 2)
-	binary.LittleEndian.PutUint16(buf[34:36], 16)
-	copy(buf[36:40], "data")
-	binary.LittleEndian.PutUint32(buf[40:44], uint32(dataSize))
-	for i, s := range samples {
-		binary.LittleEndian.PutUint16(buf[44+i*2:46+i*2], uint16(s))
+	dataSize := uint32(len(samples) * 2)
+	buf := make([]byte, 0, 44+dataSize)
+	buf = append(buf, wavHeader(sampleRate, dataSize)...)
+	for _, s := range samples {
+		buf = append(buf, byte(s), byte(s>>8))
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
