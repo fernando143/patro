@@ -62,3 +62,8 @@ away anything with two voices at once, and cluster what is left globally into
 - **L6** (decision): the dataset is written under `--out` (default
   `~/voice-dataset`), never inside the knowledge library and never in the OBS
   inbox.
+- **L7** (user): "quiero que sea destructivo en el sentido de que siempre va a
+  reemplazar lo que haya en el parametro --out ... si en el input quito una
+  persona, entonces no aparece esto en el output". Build assembles the tree in
+  a staging directory beside `--out` and swaps it in on success, so a rebuild
+  mirrors the input exactly and a failed run keeps the previous dataset.

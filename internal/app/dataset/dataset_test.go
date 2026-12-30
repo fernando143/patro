@@ -148,3 +148,62 @@ func TestBuildFailsWithoutVideos(t *testing.T) {
 		t.Fatal("Build error = nil, want an error with no recordings")
 	}
 }
+
+func TestBuildReplacesPreviousOutput(t *testing.T) {
+	out := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(out, "persona-9"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "persona-9", "old.wav"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := fakeRunner{results: map[string]*diarize.Result{
+		"all": {Speakers: 1, Segments: []diarize.Segment{
+			{Start: 0, End: 5, Speaker: 0, Vector: []float32{1, 0}},
+		}},
+	}}
+	if _, err := Build(context.Background(), Options{
+		Videos: []string{"/tmp/videos/reunion.mkv"},
+		OutDir: out,
+		Runner: runner,
+		Decode: func(context.Context, string) (*audio.PCM, error) { return pcmOf(6), nil },
+	}); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "persona-9")); !os.IsNotExist(err) {
+		t.Errorf("persona-9 survived a rebuild; --out must be replaced wholesale")
+	}
+	if _, err := os.Stat(filepath.Join(out, "persona-1")); err != nil {
+		t.Errorf("persona-1 missing after rebuild: %v", err)
+	}
+}
+
+func TestBuildFailureKeepsPreviousOutput(t *testing.T) {
+	out := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(out, "persona-1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "manifest.csv"), []byte("prev"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := fakeRunner{results: map[string]*diarize.Result{
+		"all": {Speakers: 1, Segments: []diarize.Segment{
+			{Start: 0, End: 0.4, Speaker: 0, Vector: []float32{1, 0}},
+		}},
+	}}
+	if _, err := Build(context.Background(), Options{
+		Videos: []string{"/tmp/videos/reunion.mkv"},
+		OutDir: out,
+		Runner: runner,
+		Decode: func(context.Context, string) (*audio.PCM, error) { return pcmOf(2), nil },
+	}); err == nil {
+		t.Fatal("Build error = nil, want an error when no slice survives")
+	}
+	if _, err := os.Stat(filepath.Join(out, "persona-1")); err != nil {
+		t.Errorf("previous persona-1 was removed although the build failed: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "manifest.csv"))
+	if err != nil || string(data) != "prev" {
+		t.Errorf("previous manifest = %q (%v), want it untouched", data, err)
+	}
+}

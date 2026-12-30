@@ -227,6 +227,12 @@ patro dataset build --out ~/voice-dataset [--inbox ~/Videos/obs]
 └── manifest.csv    # video, start, end, duration, cluster, score, margin
 ```
 
+Every run **replaces `--out` wholesale**: the dataset always mirrors the
+recordings currently in the inbox, so a persona folder that no longer comes out
+of the input disappears. The tree is assembled in a staging directory next to
+`--out` and swapped in at the end, so a failure leaves the previous dataset
+intact.
+
 Diarization uses the same sherpa-onnx stack that ships with the encoder: the
 pyannote segmentation model plus the wespeaker embedding model, both installed
 by Homebrew and Scoop next to `patro`. Slices shorter than 1.5 s are dropped,

@@ -64,17 +64,23 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	if opts.MarginSec <= 0 {
 		opts.MarginSec = 0.1
 	}
-	if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
+	parent := filepath.Dir(filepath.Clean(opts.OutDir))
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return nil, err
 	}
+	staging, err := os.MkdirTemp(parent, ".patro-dataset-")
+	if err != nil {
+		return nil, err
+	}
+	keepStaging := false
+	defer func() {
+		if !keepStaging {
+			os.RemoveAll(staging)
+		}
+	}()
 	workDir := opts.WorkDir
 	if workDir == "" {
-		dir, err := os.MkdirTemp(opts.OutDir, ".patro-dataset-")
-		if err != nil {
-			return nil, err
-		}
-		defer os.RemoveAll(dir)
-		workDir = dir
+		workDir = staging
 	}
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, err
@@ -142,7 +148,7 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	centroids := clusterCentroids(slices, assignments)
 	ambiguous := ambiguousSlices(slices, assignments, centroids, opts.Ambiguity)
 
-	doubtsDir := filepath.Join(opts.OutDir, "dudas")
+	doubtsDir := filepath.Join(staging, "dudas")
 	if err := os.RemoveAll(doubtsDir); err != nil {
 		return nil, err
 	}
@@ -150,7 +156,7 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 		return nil, err
 	}
 	for rank := 0; rank < len(order); rank++ {
-		dir := filepath.Join(opts.OutDir, fmt.Sprintf("persona-%d", rank+1))
+		dir := filepath.Join(staging, fmt.Sprintf("persona-%d", rank+1))
 		if err := os.RemoveAll(dir); err != nil {
 			return nil, err
 		}
@@ -159,7 +165,7 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 		}
 	}
 
-	manifest, err := os.Create(filepath.Join(opts.OutDir, "manifest.csv"))
+	manifest, err := os.Create(filepath.Join(staging, "manifest.csv"))
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +175,7 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	for i, s := range slices {
 		clusterIdx := order[assignments[i]]
 		persona := fmt.Sprintf("persona-%d", clusterIdx+1)
-		destDir := filepath.Join(opts.OutDir, persona)
+		destDir := filepath.Join(staging, persona)
 		if ambiguous[i] {
 			destDir = doubtsDir
 			report.Doubts++
@@ -196,6 +202,13 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	if err := writer.Error(); err != nil {
 		return nil, err
 	}
+	if err := os.RemoveAll(opts.OutDir); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(staging, opts.OutDir); err != nil {
+		return nil, err
+	}
+	keepStaging = true
 	report.Personas = len(order)
 	return report, nil
 }
