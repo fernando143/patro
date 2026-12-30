@@ -22,8 +22,8 @@ func TestTrimOverlapsRemovesSharedRegion(t *testing.T) {
 	if got[0].End != 2 {
 		t.Errorf("first segment end = %v, want 2 (the overlap must be cut)", got[0].End)
 	}
-	if got[1].Start != 2 {
-		t.Errorf("second segment start = %v, want 2", got[1].Start)
+	if got[1].Start != 3 {
+		t.Errorf("second segment start = %v, want 3 (the overlap must be cut from both sides)", got[1].Start)
 	}
 }
 
@@ -205,5 +205,48 @@ func TestBuildFailureKeepsPreviousOutput(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(out, "manifest.csv"))
 	if err != nil || string(data) != "prev" {
 		t.Errorf("previous manifest = %q (%v), want it untouched", data, err)
+	}
+}
+
+func TestPaddedBoundsStayWithinNeighbours(t *testing.T) {
+	segments := []diarize.Segment{
+		{Start: 0, End: 5, Speaker: 0},
+		{Start: 5, End: 8, Speaker: 1},
+	}
+	from, to := paddedBounds(segments[0], segments, 0.1)
+	if from != 0 {
+		t.Errorf("from = %v, want 0", from)
+	}
+	if to != 5 {
+		t.Errorf("to = %v, want 5 (padding must not bleed into the next speaker)", to)
+	}
+}
+
+func TestBuildFailsWhenARecordingFails(t *testing.T) {
+	out := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(out, "persona-1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner := fakeRunner{results: map[string]*diarize.Result{
+		"all": {Speakers: 1, Segments: []diarize.Segment{{Start: 0, End: 5, Speaker: 0, Vector: []float32{1, 0}}}},
+	}}
+	calls := 0
+	_, err := Build(context.Background(), Options{
+		Videos: []string{"/tmp/videos/uno.mkv", "/tmp/videos/dos.mkv"},
+		OutDir: out,
+		Runner: runner,
+		Decode: func(context.Context, string) (*audio.PCM, error) {
+			calls++
+			if calls == 2 {
+				return nil, os.ErrInvalid
+			}
+			return pcmOf(6), nil
+		},
+	})
+	if err == nil {
+		t.Fatal("Build error = nil, want an error when a recording fails")
+	}
+	if _, err := os.Stat(filepath.Join(out, "persona-1")); err != nil {
+		t.Errorf("previous dataset was replaced although a recording failed: %v", err)
 	}
 }

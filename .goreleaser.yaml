@@ -53,6 +53,7 @@ brews:
     install: |
       bin.install "patro"
       bin.install "patro-voiceprint-encoder"
+      bin.install "patro-diarize"
       libexec.install Dir["*.so*"], Dir["*.dylib*"]
       libexec.install "wespeaker.onnx", "pyannote-segmentation.onnx"
     service: |

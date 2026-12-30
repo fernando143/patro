@@ -62,6 +62,10 @@ func runDatasetBuild(opts *cliOptions) int {
 		outDir = "~/voice-dataset"
 	}
 	outDir = config.ExpandUser(outDir)
+	if err := checkOutDir(outDir, inbox, cfg.Library); err != nil {
+		fmt.Fprintf(os.Stderr, "patro: %v\n", err)
+		return 1
+	}
 
 	logging.Infof("Building voice dataset from %d recordings in %s (diarizer: %s)", len(videos), inbox, cfg.DiarizePath)
 
@@ -104,4 +108,31 @@ func collectVideos(dir string, cfg *config.Config) ([]string, error) {
 		return nil
 	})
 	return videos, err
+}
+
+func checkOutDir(outDir, inbox, library string) error {
+	outAbs, err := filepath.Abs(outDir)
+	if err != nil {
+		return err
+	}
+	for _, protected := range []struct {
+		name string
+		path string
+	}{
+		{"the inbox", inbox},
+		{"the knowledge library", library},
+	} {
+		pAbs, err := filepath.Abs(protected.path)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(pAbs, outAbs)
+		if err != nil {
+			continue
+		}
+		if rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
+			return fmt.Errorf("--out %s is inside %s (%s); choose a directory outside it", outDir, protected.name, protected.path)
+		}
+	}
+	return nil
 }

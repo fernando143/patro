@@ -114,6 +114,7 @@ jobs:
             [ -d "$d" ] || continue
             mv "$d" "$(echo "$d" | sed 's/^encoder-//; s/-\([^-]*\)$/_\1/')"
           done
+          chmod +x */patro-voiceprint-encoder */patro-diarize
           ls -d */
 
       - name: Fetch voiceprint and segmentation models

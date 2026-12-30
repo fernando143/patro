@@ -13,7 +13,6 @@ import (
 
 	"github.com/fernando143/patro/internal/adapter/audio"
 	"github.com/fernando143/patro/internal/adapter/diarize"
-	"github.com/fernando143/patro/internal/platform/logging"
 )
 
 type Options struct {
@@ -89,11 +88,10 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	report := &Report{}
 	var slices []slice
 	seq := 0
-	for _, video := range opts.Videos {
+	for videoIdx, video := range opts.Videos {
 		pcm, err := opts.Decode(ctx, video)
 		if err != nil {
-			logging.Warnf("skipping %s: %v", filepath.Base(video), err)
-			continue
+			return nil, fmt.Errorf("%s: %w", filepath.Base(video), err)
 		}
 		wav := filepath.Join(workDir, "input.wav")
 		if err := audio.WriteWAV(wav, pcm.SampleRate, pcm.Samples); err != nil {
@@ -102,8 +100,7 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 		result, err := opts.Runner.Run(ctx, wav)
 		os.Remove(wav)
 		if err != nil {
-			logging.Warnf("diarization failed for %s: %v", filepath.Base(video), err)
-			continue
+			return nil, fmt.Errorf("%s: %w", filepath.Base(video), err)
 		}
 
 		segments := trimOverlaps(result.Segments)
@@ -113,10 +110,8 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 				report.Dropped++
 				continue
 			}
-			startMs := int64(math.Round(seg.Start * 1000))
-			endMs := int64(math.Round(seg.End * 1000))
-			marginMs := int64(math.Round(opts.MarginSec * 1000))
-			clip := pcm.ClipMs(startMs-marginMs, endMs+marginMs)
+			from, to := paddedBounds(seg, segments, opts.MarginSec)
+			clip := pcm.ClipMs(int64(math.Round(from*1000)), int64(math.Round(to*1000)))
 			if len(clip) == 0 {
 				report.Dropped++
 				continue
@@ -128,7 +123,7 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 				return nil, err
 			}
 			slices = append(slices, slice{
-				file:    fmt.Sprintf("%s_%07.2f_%07.2f.wav", sanitize(filepath.Base(video)), seg.Start, seg.End),
+				file:    fmt.Sprintf("%03d-%s_%07.2f_%07.2f.wav", videoIdx, sanitize(filepath.Base(video)), seg.Start, seg.End),
 				video:   filepath.Base(video),
 				start:   seg.Start,
 				end:     seg.End,
@@ -202,13 +197,28 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	if err := writer.Error(); err != nil {
 		return nil, err
 	}
-	if err := os.RemoveAll(opts.OutDir); err != nil {
+	if err := manifest.Close(); err != nil {
 		return nil, err
 	}
+	backup := opts.OutDir + ".bak"
+	os.RemoveAll(backup)
+	hadOut := false
+	if _, statErr := os.Stat(opts.OutDir); statErr == nil {
+		if err := os.Rename(opts.OutDir, backup); err != nil {
+			return nil, err
+		}
+		hadOut = true
+	}
 	if err := os.Rename(staging, opts.OutDir); err != nil {
+		if hadOut {
+			os.Rename(backup, opts.OutDir)
+		}
 		return nil, err
 	}
 	keepStaging = true
+	if hadOut {
+		os.RemoveAll(backup)
+	}
 	report.Personas = len(order)
 	return report, nil
 }
@@ -218,34 +228,59 @@ func defaultDecode(ctx context.Context, videoPath string) (*audio.PCM, error) {
 }
 
 func trimOverlaps(segments []diarize.Segment) []diarize.Segment {
-	out := append([]diarize.Segment(nil), segments...)
-	for i := range out {
-		for j := range out {
-			if i == j || out[i].Speaker == out[j].Speaker {
-				continue
-			}
-			if out[j].Start < out[i].Start || (out[j].Start == out[i].Start && j < i) {
-				continue
-			}
-			if out[j].Start >= out[i].End {
-				continue
-			}
-			if out[j].Start > out[i].Start {
-				out[i].End = out[j].Start
-			} else if out[j].End < out[i].End {
-				out[i].Start = out[j].End
-			} else {
-				out[i].End = out[i].Start
-			}
-		}
-	}
 	var kept []diarize.Segment
-	for _, s := range out {
-		if s.End > s.Start {
-			kept = append(kept, s)
+	for i, seg := range segments {
+		parts := []diarize.Segment{seg}
+		for j, other := range segments {
+			if i == j || other.Speaker == seg.Speaker {
+				continue
+			}
+			parts = subtractSpan(parts, other.Start, other.End)
 		}
+		kept = append(kept, parts...)
 	}
 	return kept
+}
+
+func subtractSpan(parts []diarize.Segment, start, end float64) []diarize.Segment {
+	var out []diarize.Segment
+	for _, p := range parts {
+		if end <= p.Start || start >= p.End {
+			out = append(out, p)
+			continue
+		}
+		if p.Start < start {
+			left := p
+			left.End = start
+			out = append(out, left)
+		}
+		if p.End > end {
+			right := p
+			right.Start = end
+			out = append(out, right)
+		}
+	}
+	return out
+}
+
+func paddedBounds(seg diarize.Segment, all []diarize.Segment, margin float64) (float64, float64) {
+	from := seg.Start - margin
+	to := seg.End + margin
+	for _, other := range all {
+		if other.Start == seg.Start && other.End == seg.End && other.Speaker == seg.Speaker {
+			continue
+		}
+		if other.End <= seg.Start && other.End > from {
+			from = other.End
+		}
+		if other.Start >= seg.End && other.Start < to {
+			to = other.Start
+		}
+	}
+	if from < 0 {
+		from = 0
+	}
+	return from, to
 }
 
 func cluster(slices []slice, threshold float64) []int {
@@ -341,7 +376,7 @@ func ambiguousSlices(slices []slice, assign []int, centroids map[int][]float64, 
 	out := make([]bool, len(slices))
 	for i := range slices {
 		_, _, m := scoreAgainst(slices[i].vector, assign[i], centroids)
-		out[i] = m >= 0 && m < margin
+		out[i] = m < margin
 	}
 	return out
 }
