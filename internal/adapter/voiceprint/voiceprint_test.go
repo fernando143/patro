@@ -544,3 +544,25 @@ func TestCLIEncoderPassesModelThroughEnv(t *testing.T) {
 		t.Errorf("env = %q, want VOICEPRINT_MODEL_ID=m1", env)
 	}
 }
+
+func TestBuildIgnoresDudasDirectory(t *testing.T) {
+	ffmpeg := requireFFmpeg(t)
+	dir := t.TempDir()
+	for _, sub := range []string{"ana", "dudas"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeClip(t, filepath.Join(dir, sub, "clip.wav"), 1)
+	}
+	enc := &fakeEncoder{model: "m1", byLen: func(int) []float32 { return []float32{1} }}
+	gallery, _, err := Build(context.Background(), BuildOptions{DatasetDir: dir, Encoder: enc, FFmpegPath: ffmpeg})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if _, ok := gallery.People["dudas"]; ok {
+		t.Error("gallery enrolled the dudas directory as a person")
+	}
+	if len(gallery.People) != 1 {
+		t.Errorf("people = %v, want only ana", gallery.People)
+	}
+}

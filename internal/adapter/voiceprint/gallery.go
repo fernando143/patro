@@ -94,7 +94,7 @@ func Build(ctx context.Context, opts BuildOptions) (*Gallery, BuildReport, error
 	report := BuildReport{}
 
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || strings.EqualFold(entry.Name(), "dudas") {
 			continue
 		}
 		person := entry.Name()
