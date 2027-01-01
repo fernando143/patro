@@ -25,7 +25,8 @@ func TestDatasetProgressPrinterPlainLines(t *testing.T) {
 	for _, ev := range progressEvents() {
 		p.Report(ev)
 	}
-	want := "[ 1/2] a.mp4  12 slices, 3 dropped  8.2s  eta 8.2s\n" +
+	want := "[ 1/2] a.mp4  diarizing…\n" +
+		"[ 1/2] a.mp4  12 slices, 3 dropped  8.2s  eta 8.2s\n" +
 		"[ 2/2] b.mp4  4 slices  2.0s\n" +
 		"Clustering 16 slices…\n" +
 		"Found 3 personas\n"

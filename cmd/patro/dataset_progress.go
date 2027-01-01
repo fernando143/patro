@@ -34,6 +34,8 @@ func (p *datasetProgressPrinter) Report(ev dataset.Progress) {
 	case dataset.StageVideoStart:
 		if p.tty {
 			p.line(fmt.Sprintf("[%2d/%d] %s  diarizing…", ev.Step, ev.Total, shortName(ev.Video)))
+		} else {
+			fmt.Fprintf(p.out, "[%2d/%d] %s  diarizing…\n", ev.Step, ev.Total, shortName(ev.Video))
 		}
 	case dataset.StageVideoDone:
 		p.total = ev.Total
