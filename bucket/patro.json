@@ -1,12 +1,12 @@
 {
-    "version": "0.10.1",
+    "version": "0.10.2",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/fernando143/patro/releases/download/v0.10.1/patro_0.10.1_windows_amd64.zip",
+            "url": "https://github.com/fernando143/patro/releases/download/v0.10.2/patro_0.10.2_windows_amd64.zip",
             "bin": [
                 "patro.exe"
             ],
-            "hash": "3cb34c7a9a91497a0bcfbc14f06128210111af5dd33ba049cf547c49b67389c3"
+            "hash": "cb4f3e9fd29179f7b7d84f2c333912a0a963e8e39111f7e589e31c1bebcd97cf"
         }
     },
     "homepage": "https://github.com/fernando143/patro",
