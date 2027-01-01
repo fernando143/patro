@@ -5,12 +5,12 @@
 class Patro < Formula
   desc "Watch an OBS recordings folder, transcribe meetings with AssemblyAI and distill them into a Markdown knowledge library"
   homepage "https://github.com/fernando143/patro"
-  version "0.10.3"
+  version "0.10.4"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/fernando143/patro/releases/download/v0.10.3/patro_0.10.3_darwin_amd64.tar.gz"
-      sha256 "4d7848a573a10d617854cfbf4a5f0a586c1a1eea11f49ed57aab5f5bc2fedafe"
+      url "https://github.com/fernando143/patro/releases/download/v0.10.4/patro_0.10.4_darwin_amd64.tar.gz"
+      sha256 "85f4ba5506874fa3c2ca4bf174aed205540465b0760102b81d5e96e1b172b895"
 
       define_method(:install) do
         bin.install "patro"
@@ -21,8 +21,8 @@ class Patro < Formula
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/fernando143/patro/releases/download/v0.10.3/patro_0.10.3_darwin_arm64.tar.gz"
-      sha256 "111d26504b13be0294913e6569559ffdb75581b21b194a4e190be06b0a09cbc8"
+      url "https://github.com/fernando143/patro/releases/download/v0.10.4/patro_0.10.4_darwin_arm64.tar.gz"
+      sha256 "d30591928f19f9a2622879922ddd62a83b6681b28109c3115209f3e7ab571c22"
 
       define_method(:install) do
         bin.install "patro"
@@ -36,8 +36,8 @@ class Patro < Formula
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/fernando143/patro/releases/download/v0.10.3/patro_0.10.3_linux_amd64.tar.gz"
-      sha256 "a9b7935fbfdb7be877c534eadedeca2238f7a4e95c335b239df6c9d7d2af4329"
+      url "https://github.com/fernando143/patro/releases/download/v0.10.4/patro_0.10.4_linux_amd64.tar.gz"
+      sha256 "6288dcb5f0b2c29a3bc054c98bc48128e572d81de20042c54780f99d1a497cbd"
       define_method(:install) do
         bin.install "patro"
         bin.install "patro-voiceprint-encoder"
@@ -47,8 +47,8 @@ class Patro < Formula
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/fernando143/patro/releases/download/v0.10.3/patro_0.10.3_linux_arm64.tar.gz"
-      sha256 "79a109052616c1da4fb53891fc717e6d49042e2cbf388ac4fa2b0d6855bf2866"
+      url "https://github.com/fernando143/patro/releases/download/v0.10.4/patro_0.10.4_linux_arm64.tar.gz"
+      sha256 "57d068074c75827e48018a036c985172f9fd8e9915d08c8641b902aba18e3a9b"
       define_method(:install) do
         bin.install "patro"
         bin.install "patro-voiceprint-encoder"
