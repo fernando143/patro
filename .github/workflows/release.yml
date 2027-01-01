@@ -74,6 +74,11 @@ jobs:
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/${SHERPA_VERSION}/${{ matrix.sherpa }}"
           echo "${{ matrix.sha256 }}  /tmp/sherpa.tar.bz2" | sha256sum -c -
           tar xjf /tmp/sherpa.tar.bz2 -C /tmp/sherpa --strip-components=1
+          if [ ! -d /tmp/sherpa/include ]; then
+            mkdir -p /tmp/sherpa/include/sherpa-onnx/c-api
+            curl -sSL -o /tmp/sherpa/include/sherpa-onnx/c-api/c-api.h \
+              "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/${SHERPA_VERSION}/sherpa-onnx/c-api/c-api.h"
+          fi
 
       - name: Build encoder
         shell: bash
