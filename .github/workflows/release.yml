@@ -34,14 +34,14 @@ jobs:
             apt: gcc-aarch64-linux-gnu
             sherpa: sherpa-onnx-v1.12.39-linux-aarch64-shared-cpu.tar.bz2
             sha256: 22eeb808ce01ecc4bf0ebfca5848c7540ac623d9e92592000496f156848caff1
-          - os: macos-14
+          - os: macos-26-intel
             goos: darwin
             goarch: amd64
             cc: clang
             cflags: -arch x86_64
             sherpa: sherpa-onnx-v1.12.39-osx-x64-shared.tar.bz2
             sha256: 588e84fb99949c16c723d23ba6d92c028a0b7f3726bc763b721a83d19a15a8a8
-          - os: macos-14
+          - os: macos-26
             goos: darwin
             goarch: arm64
             cc: clang
