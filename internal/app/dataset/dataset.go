@@ -334,41 +334,98 @@ func paddedBounds(seg diarize.Segment, all []diarize.Segment, margin float64) (f
 
 func cluster(slices []slice, threshold float64) []int {
 	n := len(slices)
-	assign := make([]int, n)
-	centroids := make([][]float64, n)
-	members := make([][]int, n)
-	for i := range slices {
-		assign[i] = i
-		centroids[i] = normalize(slices[i].vector)
-		members[i] = []int{i}
+	if n == 0 {
+		return nil
 	}
-	for {
-		bestI, bestJ := -1, -1
-		bestSim := threshold
-		for i := 0; i < n; i++ {
-			if len(members[i]) == 0 {
+	sums := make([][]float64, n)
+	centroids := make([][]float64, n)
+	active := make([]bool, n)
+	parent := make([]int, n)
+	for i := range slices {
+		v := make([]float64, len(slices[i].vector))
+		for d, x := range slices[i].vector {
+			v[d] = float64(x)
+		}
+		sums[i] = v
+		centroids[i] = normalize64(v)
+		active[i] = true
+		parent[i] = i
+	}
+	sim := make([]float64, n*n)
+	for i := 0; i < n; i++ {
+		for j := i + 1; j < n; j++ {
+			s := dot(centroids[i], centroids[j])
+			sim[i*n+j] = s
+			sim[j*n+i] = s
+		}
+	}
+	rowBest := func(i int) (int, float64) {
+		best, bestSim := -1, math.Inf(-1)
+		row := sim[i*n : i*n+n]
+		for j := 0; j < n; j++ {
+			if j == i || !active[j] {
 				continue
 			}
-			for j := i + 1; j < n; j++ {
-				if len(members[j]) == 0 {
-					continue
-				}
-				sim := dot(centroids[i], centroids[j])
-				if sim > bestSim {
-					bestSim = sim
-					bestI, bestJ = i, j
-				}
+			if row[j] > bestSim {
+				bestSim, best = row[j], j
+			}
+		}
+		return best, bestSim
+	}
+	nn := make([]int, n)
+	nnSim := make([]float64, n)
+	for i := 0; i < n; i++ {
+		nn[i], nnSim[i] = rowBest(i)
+	}
+	for {
+		bestI := -1
+		bestSim := threshold
+		for i := 0; i < n; i++ {
+			if active[i] && nn[i] >= 0 && nnSim[i] > bestSim {
+				bestSim = nnSim[i]
+				bestI = i
 			}
 		}
 		if bestI < 0 {
 			break
 		}
-		for _, m := range members[bestJ] {
-			assign[m] = bestI
-			members[bestI] = append(members[bestI], m)
+		bestJ := nn[bestI]
+		for d := range sums[bestI] {
+			sums[bestI][d] += sums[bestJ][d]
 		}
-		members[bestJ] = nil
-		centroids[bestI] = centroidOf(slices, members[bestI])
+		centroids[bestI] = normalize64(sums[bestI])
+		active[bestJ] = false
+		parent[bestJ] = bestI
+		for k := 0; k < n; k++ {
+			if !active[k] || k == bestI {
+				continue
+			}
+			s := dot(centroids[k], centroids[bestI])
+			sim[k*n+bestI] = s
+			sim[bestI*n+k] = s
+		}
+		nn[bestI], nnSim[bestI] = rowBest(bestI)
+		for k := 0; k < n; k++ {
+			if !active[k] || k == bestI {
+				continue
+			}
+			if nn[k] == bestI || nn[k] == bestJ {
+				nn[k], nnSim[k] = rowBest(k)
+				continue
+			}
+			if s := sim[k*n+bestI]; s > nnSim[k] {
+				nnSim[k], nn[k] = s, bestI
+			}
+		}
+	}
+	assign := make([]int, n)
+	for i := 0; i < n; i++ {
+		root := i
+		for parent[root] != root {
+			root = parent[root]
+		}
+		parent[i] = root
+		assign[i] = root
 	}
 	return assign
 }
