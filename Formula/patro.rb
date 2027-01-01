@@ -5,46 +5,62 @@
 class Patro < Formula
   desc "Watch an OBS recordings folder, transcribe meetings with AssemblyAI and distill them into a Markdown knowledge library"
   homepage "https://github.com/fernando143/patro"
-  version "0.9.0"
+  version "0.10.0"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/fernando143/patro/releases/download/v0.9.0/patro_0.9.0_darwin_amd64.tar.gz"
-      sha256 "e8ba9cb93cae1c51598186d812665766e40d64c91da3828042bc466c59c72c12"
+      url "https://github.com/fernando143/patro/releases/download/v0.10.0/patro_0.10.0_darwin_amd64.tar.gz"
+      sha256 "c1117f6ca8940b5234d4ab866cb7ec146229bb1d980a9b2c52115573a5108381"
 
       define_method(:install) do
         bin.install "patro"
+        bin.install "patro-voiceprint-encoder"
+        bin.install "patro-diarize"
+        libexec.install Dir["*.so*"], Dir["*.dylib*"]
+        libexec.install "wespeaker.onnx", "pyannote-segmentation.onnx"
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/fernando143/patro/releases/download/v0.9.0/patro_0.9.0_darwin_arm64.tar.gz"
-      sha256 "f153184f35788c4fd275c31ea32b5e013a1a84dac9751e442b0bc3e8f1e52c75"
+      url "https://github.com/fernando143/patro/releases/download/v0.10.0/patro_0.10.0_darwin_arm64.tar.gz"
+      sha256 "f784084e05ea78ac85f5f2c9f40ccde5336a3974c61518b674b0a5280ae974bf"
 
       define_method(:install) do
         bin.install "patro"
+        bin.install "patro-voiceprint-encoder"
+        bin.install "patro-diarize"
+        libexec.install Dir["*.so*"], Dir["*.dylib*"]
+        libexec.install "wespeaker.onnx", "pyannote-segmentation.onnx"
       end
     end
   end
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/fernando143/patro/releases/download/v0.9.0/patro_0.9.0_linux_amd64.tar.gz"
-      sha256 "f720ae2bfb3138683f43bbf04ece8773b7f1a5c4be519ed6b4b10d0814c8eba4"
+      url "https://github.com/fernando143/patro/releases/download/v0.10.0/patro_0.10.0_linux_amd64.tar.gz"
+      sha256 "2b6460d1cf27ff6c5fba2070ed601aea8669bae69cbebb815f54808f71ba0362"
       define_method(:install) do
         bin.install "patro"
+        bin.install "patro-voiceprint-encoder"
+        bin.install "patro-diarize"
+        libexec.install Dir["*.so*"], Dir["*.dylib*"]
+        libexec.install "wespeaker.onnx", "pyannote-segmentation.onnx"
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/fernando143/patro/releases/download/v0.9.0/patro_0.9.0_linux_arm64.tar.gz"
-      sha256 "4bb3e731d6ae25ce516c1fdec5ede7100ae40dd58c03a63bd921eba11fb2e74b"
+      url "https://github.com/fernando143/patro/releases/download/v0.10.0/patro_0.10.0_linux_arm64.tar.gz"
+      sha256 "9cece5f63ef87a33e1d02e9c20daa1b40783e5769015ee2b1570346a8493f6c6"
       define_method(:install) do
         bin.install "patro"
+        bin.install "patro-voiceprint-encoder"
+        bin.install "patro-diarize"
+        libexec.install Dir["*.so*"], Dir["*.dylib*"]
+        libexec.install "wespeaker.onnx", "pyannote-segmentation.onnx"
       end
     end
   end
 
   def caveats
-    <<~EOS
+    <<~'EOS'
       To get started:
         1. Run `patro init` to create the config at ~/.config/patro/config.yaml
         2. Set your AssemblyAI API key: export ASSEMBLYAI_API_KEY=<your-key>
