@@ -17,12 +17,15 @@ const (
 )
 
 type datasetProgressPrinter struct {
-	out   io.Writer
-	tty   bool
-	total int
-	done  int
-	sum   time.Duration
-	width int
+	out        io.Writer
+	tty        bool
+	total      int
+	done       int
+	sum        time.Duration
+	width      int
+	phase      string
+	phaseStart time.Time
+	lastPlain  time.Time
 }
 
 func newDatasetProgressPrinter(out io.Writer, tty bool) *datasetProgressPrinter {
@@ -56,9 +59,69 @@ func (p *datasetProgressPrinter) Report(ev dataset.Progress) {
 		}
 	case dataset.StageClusterStart:
 		p.finish()
+		p.beginPhase("cluster")
+		p.lastPlain = time.Time{}
 		fmt.Fprintf(p.out, "Clustering %d slices…\n", ev.Count)
+	case dataset.StageClusterProgress:
+		p.beginPhase("cluster")
+		p.phaseLine(p.clusterLine(ev))
 	case dataset.StageClusterDone:
+		p.finish()
 		fmt.Fprintf(p.out, "Found %d personas\n", ev.Personas)
+	case dataset.StageWriteProgress:
+		p.beginPhase("write")
+		p.phaseLine(p.writeLine(ev))
+	}
+}
+
+func (p *datasetProgressPrinter) beginPhase(name string) {
+	if p.phase != name {
+		p.phase = name
+		p.phaseStart = time.Now()
+	}
+}
+
+func (p *datasetProgressPrinter) clusterLine(ev dataset.Progress) string {
+	done := ev.Total - ev.Count
+	pct := 0
+	if ev.Total > 0 {
+		pct = done * 100 / ev.Total
+	}
+	line := fmt.Sprintf("  %d/%d merged  %d left  %d%%", done, ev.Total, ev.Count, pct)
+	line += p.phaseSuffix(done, ev.Count)
+	return line
+}
+
+func (p *datasetProgressPrinter) writeLine(ev dataset.Progress) string {
+	pct := 0
+	if ev.Total > 0 {
+		pct = ev.Step * 100 / ev.Total
+	}
+	line := fmt.Sprintf("  writing %d/%d slices  %d%%", ev.Step, ev.Total, pct)
+	line += p.phaseSuffix(ev.Step, ev.Total-ev.Step)
+	return line
+}
+
+func (p *datasetProgressPrinter) phaseSuffix(done, pending int) string {
+	if done <= 0 || pending <= 0 || p.phaseStart.IsZero() {
+		return ""
+	}
+	elapsed := time.Since(p.phaseStart)
+	if elapsed < time.Second {
+		return ""
+	}
+	per := elapsed / time.Duration(done)
+	return "  " + humanDuration(elapsed) + "  eta " + humanDuration(per*time.Duration(pending))
+}
+
+func (p *datasetProgressPrinter) phaseLine(s string) {
+	if p.tty {
+		p.line(s)
+		return
+	}
+	if p.lastPlain.IsZero() || time.Since(p.lastPlain) >= 2*time.Second {
+		p.lastPlain = time.Now()
+		fmt.Fprintln(p.out, strings.TrimPrefix(s, "  "))
 	}
 }
 
@@ -77,6 +140,10 @@ func (p *datasetProgressPrinter) line(s string) {
 	}
 	fmt.Fprintf(p.out, "\r%s%s", s, pad)
 	p.width = utf8.RuneCountInString(s)
+}
+
+func (p *datasetProgressPrinter) Finish() {
+	p.finish()
 }
 
 func (p *datasetProgressPrinter) finish() {

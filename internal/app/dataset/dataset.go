@@ -17,10 +17,12 @@ import (
 )
 
 const (
-	StageVideoStart   = "video-start"
-	StageVideoDone    = "video-done"
-	StageClusterStart = "cluster-start"
-	StageClusterDone  = "cluster-done"
+	StageVideoStart      = "video-start"
+	StageVideoDone       = "video-done"
+	StageClusterStart    = "cluster-start"
+	StageClusterProgress = "cluster-progress"
+	StageClusterDone     = "cluster-done"
+	StageWriteProgress   = "write-progress"
 )
 
 type Progress struct {
@@ -186,7 +188,9 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	}
 
 	emitProgress(opts.Progress, Progress{Stage: StageClusterStart, Count: len(slices)})
-	assignments := cluster(slices, opts.Threshold)
+	assignments := cluster(slices, opts.Threshold, func(remaining int) {
+		emitProgress(opts.Progress, Progress{Stage: StageClusterProgress, Count: remaining, Total: len(slices)})
+	})
 	order := orderClusters(slices, assignments)
 	emitProgress(opts.Progress, Progress{Stage: StageClusterDone, Personas: len(order)})
 	centroids := clusterCentroids(slices, assignments)
@@ -241,6 +245,9 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 			formatFloat(score),
 			formatFloat(margin),
 		})
+		if (i+1)%100 == 0 || i+1 == len(slices) {
+			emitProgress(opts.Progress, Progress{Stage: StageWriteProgress, Step: i + 1, Total: len(slices)})
+		}
 	}
 	writer.Flush()
 	if err := writer.Error(); err != nil {
@@ -332,7 +339,7 @@ func paddedBounds(seg diarize.Segment, all []diarize.Segment, margin float64) (f
 	return from, to
 }
 
-func cluster(slices []slice, threshold float64) []int {
+func cluster(slices []slice, threshold float64, progress func(remaining int)) []int {
 	n := len(slices)
 	if n == 0 {
 		return nil
@@ -377,6 +384,8 @@ func cluster(slices []slice, threshold float64) []int {
 	for i := 0; i < n; i++ {
 		nn[i], nnSim[i] = rowBest(i)
 	}
+	remaining := n
+	merges := 0
 	for {
 		bestI := -1
 		bestSim := threshold
@@ -388,6 +397,11 @@ func cluster(slices []slice, threshold float64) []int {
 		}
 		if bestI < 0 {
 			break
+		}
+		merges++
+		remaining--
+		if progress != nil && merges%64 == 0 {
+			progress(remaining)
 		}
 		bestJ := nn[bestI]
 		for d := range sums[bestI] {
@@ -417,6 +431,9 @@ func cluster(slices []slice, threshold float64) []int {
 				nnSim[k], nn[k] = s, bestI
 			}
 		}
+	}
+	if progress != nil {
+		progress(remaining)
 	}
 	assign := make([]int, n)
 	for i := 0; i < n; i++ {

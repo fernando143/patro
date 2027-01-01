@@ -86,6 +86,7 @@ func runDatasetBuild(opts *cliOptions) int {
 		Threshold: cfg.VoiceDatasetThreshold,
 		Progress:  progress.Report,
 	})
+	progress.Finish()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "patro: %v\n", err)
 		return 1

@@ -68,3 +68,47 @@ func TestHumanDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestDatasetProgressPrinterPhases(t *testing.T) {
+	var buf bytes.Buffer
+	p := newDatasetProgressPrinter(&buf, true)
+	p.Report(dataset.Progress{Stage: dataset.StageClusterStart, Count: 100})
+	p.Report(dataset.Progress{Stage: dataset.StageClusterProgress, Count: 40, Total: 100})
+	p.Report(dataset.Progress{Stage: dataset.StageClusterDone, Personas: 7})
+	p.Report(dataset.Progress{Stage: dataset.StageWriteProgress, Step: 50, Total: 100})
+	out := buf.String()
+	for _, want := range []string{
+		"Clustering 100 slices…\n",
+		"  60/100 merged  40 left  60%",
+		"\nFound 7 personas\n",
+		"  writing 50/100 slices  50%",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("tty phase output missing %q\nfull: %q", want, out)
+		}
+	}
+	var plain bytes.Buffer
+	q := newDatasetProgressPrinter(&plain, false)
+	q.Report(dataset.Progress{Stage: dataset.StageClusterStart, Count: 100})
+	q.Report(dataset.Progress{Stage: dataset.StageClusterProgress, Count: 40, Total: 100})
+	q.Report(dataset.Progress{Stage: dataset.StageWriteProgress, Step: 50, Total: 100})
+	plainOut := plain.String()
+	if strings.Contains(plainOut, "\r") {
+		t.Errorf("plain output must not rewrite lines: %q", plainOut)
+	}
+	for _, want := range []string{"Clustering 100 slices…\n", "60/100 merged  40 left  60%\n"} {
+		if !strings.Contains(plainOut, want) {
+			t.Errorf("plain phase output missing %q\nfull: %q", want, plainOut)
+		}
+	}
+}
+
+func TestDatasetProgressPrinterFinish(t *testing.T) {
+	var buf bytes.Buffer
+	p := newDatasetProgressPrinter(&buf, true)
+	p.Report(dataset.Progress{Stage: dataset.StageWriteProgress, Step: 50, Total: 100})
+	p.Finish()
+	if got := buf.String(); !strings.HasSuffix(got, "%\n") {
+		t.Errorf("finished line = %q, want trailing newline", got)
+	}
+}

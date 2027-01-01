@@ -84,7 +84,7 @@ func partitionOf(assign []int) []int {
 func TestClusterMatchesBruteForce(t *testing.T) {
 	for _, n := range []int{4, 17, 60} {
 		slices := randomSlices(n, 16, int64(n))
-		got := partitionOf(cluster(slices, 0.60))
+		got := partitionOf(cluster(slices, 0.60, nil))
 		want := partitionOf(bruteCluster(slices, 0.60))
 		if len(got) != len(want) {
 			t.Fatalf("n=%d: got %d clusters, want %d", n, len(got), len(want))
@@ -100,7 +100,7 @@ func TestClusterMatchesBruteForce(t *testing.T) {
 func TestClusterLargeInputIsFast(t *testing.T) {
 	slices := randomSlices(1200, 512, 7)
 	started := time.Now()
-	cluster(slices, 0.55)
+	cluster(slices, 0.55, nil)
 	if elapsed := time.Since(started); elapsed > 30*time.Second {
 		t.Fatalf("clustering 1200 slices took %v, want under 30s", elapsed)
 	}
@@ -109,6 +109,6 @@ func TestClusterLargeInputIsFast(t *testing.T) {
 func BenchmarkClusterLarge(b *testing.B) {
 	slices := randomSlices(4100, 512, 11)
 	for i := 0; i < b.N; i++ {
-		cluster(slices, 0.55)
+		cluster(slices, 0.55, nil)
 	}
 }

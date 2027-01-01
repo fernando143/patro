@@ -221,12 +221,15 @@ patro dataset build --out ~/voice-dataset [--inbox ~/Videos/obs]
 
 ```
 [ 3/25] 2026-11-25 09-57-23.mp4  33 slices, 24 dropped  36.7s  eta 2m10s
-Clustering 44 slices…
-Found 13 personas
+Clustering 5082 slices…
+  3102/5082 merged  1980 left  39%  6.1s  eta 9.5s
+Found 34 personas
+  writing 1200/5082 slices  24%  1.8s  eta 5.8s
 ```
 
 On a terminal that line is rewritten in place behind a 20-cell bar, plus a
-`diarizing…` line while the current recording runs; when stdout is not a
+`diarizing…` line while the current recording runs; the clustering and the
+slice-writing phases report merged/remaining counts with their own ETA; when stdout is not a
 terminal it prints one plain line per recording. The elapsed time per recording
 drives the `eta` for the rest of the batch.
 

@@ -306,19 +306,39 @@ func TestBuildReportsProgressPerVideo(t *testing.T) {
 	if len(events) == 0 {
 		t.Fatal("no progress events reported")
 	}
-	if events[len(events)-1].Stage != StageClusterDone || events[len(events)-1].Personas != report.Personas {
-		t.Errorf("last event = %+v, want cluster done with %d personas", events[len(events)-1], report.Personas)
-	}
-	var sawClusterStart bool
+	var sawClusterStart, sawClusterProgress, sawClusterDone, sawWrite bool
 	for _, ev := range events {
-		if ev.Stage == StageClusterStart {
+		switch ev.Stage {
+		case StageClusterStart:
 			sawClusterStart = true
 			if ev.Count != 4 {
 				t.Errorf("cluster start count = %d, want 4", ev.Count)
 			}
+		case StageClusterProgress:
+			sawClusterProgress = true
+			if ev.Total != 4 || ev.Count != report.Personas {
+				t.Errorf("cluster progress = %+v, want Total 4 and Count %d", ev, report.Personas)
+			}
+		case StageClusterDone:
+			sawClusterDone = true
+			if ev.Personas != report.Personas {
+				t.Errorf("cluster done personas = %d, want %d", ev.Personas, report.Personas)
+			}
+		case StageWriteProgress:
+			sawWrite = true
+			if ev.Total != 4 || ev.Step != 4 {
+				t.Errorf("write progress = %+v, want final step 4 of 4", ev)
+			}
 		}
 	}
-	if !sawClusterStart {
-		t.Error("no cluster start event reported")
+	for name, ok := range map[string]bool{
+		"cluster start":    sawClusterStart,
+		"cluster progress": sawClusterProgress,
+		"cluster done":     sawClusterDone,
+		"write progress":   sawWrite,
+	} {
+		if !ok {
+			t.Errorf("no %s event reported", name)
+		}
 	}
 }

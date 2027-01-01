@@ -26,6 +26,10 @@ away anything with two voices at once, and cluster what is left globally into
   > "Esto es para acelerar el trabajo pesado y tedioso, luego yo me encargo de identificar quien es quien para armar el dataset"
 - **S6** — The user labels the folders afterwards; the tool never invents names
   and never reads the voiceprint gallery.
+- **S8** — The clustering and slice-writing phases report progress too
+  (merged/left counts with ETA, written slices), and clustering scales to a
+  14 h inbox (thousands of slices) in seconds.
+  > "ahora dice clustering 5082 slices... en este caso tampoco veo avances, quiero algo descriptivo, y de paso fijate si ha quedado bloqueado o si es on3 tambien"
 - **S7** — `patro dataset build` reports per-recording progress while it runs
   (`[3/25] … 33 slices, 24 dropped  36.7s  eta 2m10s`, plus the clustering
   step), rewritten in place on a terminal and one plain line per recording when
@@ -41,6 +45,7 @@ away anything with two voices at once, and cluster what is left globally into
 | T3 | S2, S3, S4, S5 | `internal/app/dataset`: global agglomerative clustering, overlap/min-duration/ambiguity filters, WAV slices + `dudas/` + `manifest.csv` | inline | |
 | T4 | S1, S4 | `patro dataset build --out DIR [--inbox DIR]` | inline | |
 | T5 | S1-S6 | Release: ship the diarizer + segmentation model; docs | inline | |
+| T7 | S8 | Clustering with a similarity matrix (n x n), cluster/write progress events with ETA | inline | |
 | T6 | S7 | Per-recording progress: `dataset.Progress` events, TTY bar with ETA, plain fallback | inline | |
 
 ## Log
