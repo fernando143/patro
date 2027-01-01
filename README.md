@@ -220,6 +220,17 @@ patro dataset build --out ~/voice-dataset [--inbox ~/Videos/obs]
 ```
 
 ```
+[ 3/25] 2026-11-25 09-57-23.mp4  33 slices, 24 dropped  36.7s  eta 2m10s
+Clustering 44 slices…
+Found 13 personas
+```
+
+On a terminal that line is rewritten in place behind a 20-cell bar, plus a
+`diarizing…` line while the current recording runs; when stdout is not a
+terminal it prints one plain line per recording. The elapsed time per recording
+drives the `eta` for the rest of the batch.
+
+```
 ~/voice-dataset/
 ├── persona-1/
 ├── persona-2/

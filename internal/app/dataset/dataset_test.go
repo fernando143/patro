@@ -250,3 +250,75 @@ func TestBuildFailsWhenARecordingFails(t *testing.T) {
 		t.Errorf("previous dataset was replaced although a recording failed: %v", err)
 	}
 }
+
+func TestBuildReportsProgressPerVideo(t *testing.T) {
+	out := t.TempDir()
+	runner := fakeRunner{results: map[string]*diarize.Result{
+		"all": {Speakers: 1, Segments: []diarize.Segment{
+			{Start: 0, End: 5, Speaker: 0, Vector: []float32{1, 0}},
+			{Start: 5, End: 8, Speaker: 0, Vector: []float32{1, 0}},
+		}},
+	}}
+	var events []Progress
+	report, err := Build(context.Background(), Options{
+		Videos:   []string{"/tmp/a.mp4", "/tmp/b.mp4"},
+		OutDir:   out,
+		Runner:   runner,
+		Decode:   func(context.Context, string) (*audio.PCM, error) { return pcmOf(12), nil },
+		WorkDir:  t.TempDir(),
+		Progress: func(ev Progress) { events = append(events, ev) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Kept != 4 {
+		t.Fatalf("kept = %d, want 4", report.Kept)
+	}
+	var starts, dones int
+	var lastStep, lastTotal int
+	for _, ev := range events {
+		switch ev.Stage {
+		case StageVideoStart:
+			starts++
+			if ev.Total != 2 || ev.Video == "" {
+				t.Errorf("start event = %+v, want Total 2 and a video name", ev)
+			}
+			lastStep, lastTotal = ev.Step, ev.Total
+		case StageVideoDone:
+			dones++
+			if ev.Total != 2 || ev.Step != dones || ev.Video == "" {
+				t.Errorf("done event = %+v, want Step %d of 2", ev, dones)
+			}
+			if ev.Slices != 2 {
+				t.Errorf("done event slices = %d, want 2", ev.Slices)
+			}
+			if lastStep != ev.Step || lastTotal != ev.Total {
+				t.Errorf("done event %d/%d does not follow start %d/%d", ev.Step, ev.Total, lastStep, lastTotal)
+			}
+			if ev.Elapsed <= 0 {
+				t.Errorf("done event elapsed = %v, want > 0", ev.Elapsed)
+			}
+		}
+	}
+	if starts != 2 || dones != 2 {
+		t.Fatalf("starts = %d, dones = %d, want 2 and 2", starts, dones)
+	}
+	if len(events) == 0 {
+		t.Fatal("no progress events reported")
+	}
+	if events[len(events)-1].Stage != StageClusterDone || events[len(events)-1].Personas != report.Personas {
+		t.Errorf("last event = %+v, want cluster done with %d personas", events[len(events)-1], report.Personas)
+	}
+	var sawClusterStart bool
+	for _, ev := range events {
+		if ev.Stage == StageClusterStart {
+			sawClusterStart = true
+			if ev.Count != 4 {
+				t.Errorf("cluster start count = %d, want 4", ev.Count)
+			}
+		}
+	}
+	if !sawClusterStart {
+		t.Error("no cluster start event reported")
+	}
+}

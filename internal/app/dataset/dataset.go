@@ -10,10 +10,30 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fernando143/patro/internal/adapter/audio"
 	"github.com/fernando143/patro/internal/adapter/diarize"
 )
+
+const (
+	StageVideoStart   = "video-start"
+	StageVideoDone    = "video-done"
+	StageClusterStart = "cluster-start"
+	StageClusterDone  = "cluster-done"
+)
+
+type Progress struct {
+	Stage    string
+	Step     int
+	Total    int
+	Video    string
+	Slices   int
+	Dropped  int
+	Elapsed  time.Duration
+	Count    int
+	Personas int
+}
 
 type Options struct {
 	Videos      []string
@@ -25,6 +45,13 @@ type Options struct {
 	Ambiguity   float64
 	MarginSec   float64
 	WorkDir     string
+	Progress    func(Progress)
+}
+
+func emitProgress(fn func(Progress), ev Progress) {
+	if fn != nil {
+		fn(ev)
+	}
 }
 
 type Report struct {
@@ -89,6 +116,13 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 	var slices []slice
 	seq := 0
 	for videoIdx, video := range opts.Videos {
+		started := time.Now()
+		emitProgress(opts.Progress, Progress{
+			Stage: StageVideoStart,
+			Step:  videoIdx + 1,
+			Total: len(opts.Videos),
+			Video: filepath.Base(video),
+		})
 		pcm, err := opts.Decode(ctx, video)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", filepath.Base(video), err)
@@ -104,18 +138,22 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 		}
 
 		segments := trimOverlaps(result.Segments)
+		kept, dropped := 0, 0
 		for _, seg := range segments {
 			duration := seg.End - seg.Start
 			if duration < opts.MinDuration {
 				report.Dropped++
+				dropped++
 				continue
 			}
 			from, to := paddedBounds(seg, segments, opts.MarginSec)
 			clip := pcm.ClipMs(int64(math.Round(from*1000)), int64(math.Round(to*1000)))
 			if len(clip) == 0 {
 				report.Dropped++
+				dropped++
 				continue
 			}
+			kept++
 			seq++
 			name := fmt.Sprintf("seg-%05d.wav", seq)
 			path := filepath.Join(workDir, name)
@@ -132,14 +170,25 @@ func Build(ctx context.Context, opts Options) (*Report, error) {
 				path:    path,
 			})
 		}
+		emitProgress(opts.Progress, Progress{
+			Stage:   StageVideoDone,
+			Step:    videoIdx + 1,
+			Total:   len(opts.Videos),
+			Video:   filepath.Base(video),
+			Slices:  kept,
+			Dropped: dropped,
+			Elapsed: time.Since(started),
+		})
 	}
 
 	if len(slices) == 0 {
 		return report, fmt.Errorf("no single-voice segment survived the filters")
 	}
 
+	emitProgress(opts.Progress, Progress{Stage: StageClusterStart, Count: len(slices)})
 	assignments := cluster(slices, opts.Threshold)
 	order := orderClusters(slices, assignments)
+	emitProgress(opts.Progress, Progress{Stage: StageClusterDone, Personas: len(order)})
 	centroids := clusterCentroids(slices, assignments)
 	ambiguous := ambiguousSlices(slices, assignments, centroids, opts.Ambiguity)
 

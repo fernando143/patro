@@ -26,6 +26,11 @@ away anything with two voices at once, and cluster what is left globally into
   > "Esto es para acelerar el trabajo pesado y tedioso, luego yo me encargo de identificar quien es quien para armar el dataset"
 - **S6** — The user labels the folders afterwards; the tool never invents names
   and never reads the voiceprint gallery.
+- **S7** — `patro dataset build` reports per-recording progress while it runs
+  (`[3/25] … 33 slices, 24 dropped  36.7s  eta 2m10s`, plus the clustering
+  step), rewritten in place on a terminal and one plain line per recording when
+  stdout is not a terminal.
+  > "no me gusta el feedback de progreso que da patro dataset build (inexistente) ... Quiero que me de el progreso, algo como videos procesados 1/20, 2/20 y asi."
 
 ## Tasks
 
@@ -36,6 +41,7 @@ away anything with two voices at once, and cluster what is left globally into
 | T3 | S2, S3, S4, S5 | `internal/app/dataset`: global agglomerative clustering, overlap/min-duration/ambiguity filters, WAV slices + `dudas/` + `manifest.csv` | inline | |
 | T4 | S1, S4 | `patro dataset build --out DIR [--inbox DIR]` | inline | |
 | T5 | S1-S6 | Release: ship the diarizer + segmentation model; docs | inline | |
+| T6 | S7 | Per-recording progress: `dataset.Progress` events, TTY bar with ETA, plain fallback | inline | |
 
 ## Log
 
@@ -67,3 +73,11 @@ away anything with two voices at once, and cluster what is left globally into
   persona, entonces no aparece esto en el output". Build assembles the tree in
   a staging directory beside `--out` and swaps it in on success, so a rebuild
   mirrors the input exactly and a failed run keeps the previous dataset.
+
+- **L8** (user): "no me gusta el feedback de progreso que da patro dataset
+  build (inexistente), ejemplo: patro dataset build ... vamos a darle un toque
+  de amor. Quiero que me de el progreso, algo como videos procesados 1/20, 2/20
+  y asi. QUe se te ocurre?". Build now emits `dataset.Progress` events (video
+  start/done with slices, dropped, elapsed; cluster start/done); the CLI
+  renders a 20-cell bar with `[i/N]`, slices, duration and ETA on a terminal
+  and one plain line per recording otherwise.

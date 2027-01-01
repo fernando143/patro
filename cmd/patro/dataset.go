@@ -75,6 +75,7 @@ func runDatasetBuild(opts *cliOptions) int {
 		SegmentationModelPath: cfg.DiarizeSegmentationModel,
 		Timeout:               datasetDiarizeTimeoutSeconds * time.Second,
 	}
+	progress := newDatasetProgressPrinter(os.Stdout, stdoutIsTerminal())
 	report, err := dataset.Build(context.Background(), dataset.Options{
 		Videos: videos,
 		OutDir: outDir,
@@ -83,6 +84,7 @@ func runDatasetBuild(opts *cliOptions) int {
 			return audio.Decode(ctx, cfg.FFmpegPath, path)
 		},
 		Threshold: cfg.VoiceDatasetThreshold,
+		Progress:  progress.Report,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "patro: %v\n", err)
