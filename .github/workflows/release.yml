@@ -27,13 +27,6 @@ jobs:
             cc: gcc
             sherpa: sherpa-onnx-v1.12.39-linux-x64-shared-no-tts.tar.bz2
             sha256: 06f9c6057a764dde40766171e4c1bcac0c7ed627e0288bf0aecf4742ad632783
-          - os: ubuntu-latest
-            goos: linux
-            goarch: arm64
-            cc: aarch64-linux-gnu-gcc
-            apt: gcc-aarch64-linux-gnu
-            sherpa: sherpa-onnx-v1.12.39-linux-aarch64-shared-cpu.tar.bz2
-            sha256: 22eeb808ce01ecc4bf0ebfca5848c7540ac623d9e92592000496f156848caff1
           - os: macos-26-intel
             goos: darwin
             goarch: amd64
